@@ -20,9 +20,13 @@ def test_winner_is_cheapest_eligible():
 def test_no_keys_means_no_winner():
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys={})
     assert d.winner is None
-    # one exclusion per model of the tier (Gemini lists two fast models, SC3b)
-    assert len(d.excluded) == sum(len(p.models_for("tier_fast")) for p in PROVIDERS.values()) == 9
-    assert {x["provider_id"] for x in d.excluded} == set(PROVIDERS)
+    # one exclusion row per provider (SC3a review fix 4), even though Gemini
+    # lists two fast models (SC3b); its row names both in model_ids
+    assert len(d.excluded) == len(PROVIDERS) == 8
+    assert [x["provider_id"] for x in d.excluded if "model_ids" in x] == ["gemini"]
+    gem = next(x for x in d.excluded if x["provider_id"] == "gemini")
+    assert gem["model_id"] == "gemini-3.1-flash-lite"
+    assert gem["model_ids"] == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
 
 
 def test_partial_keys_limits_pool():

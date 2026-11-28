@@ -68,7 +68,8 @@ def test_estimate_cost_no_winner(route_env):
     out = json.loads(_run(s.arbitrage_estimate_cost(s.EstimateCostInput(
         tier="tier_fast", input_tokens=10, output_tokens=10))))
     assert out["error"].startswith("No eligible providers found")
-    assert len(out["excluded"]) == 9   # one per model; Gemini lists two fast models (SC3b)
+    # one row per provider (8); Gemini's two fast models (SC3b) share one row
+    assert len(out["excluded"]) == 8
     assert all(e["reason"] == "no API key provided for this provider" for e in out["excluded"])
     assert out["known_providers"] == s.PROVIDER_IDS
 
