@@ -17,9 +17,14 @@ is kept as it was, and pinned three ways:
   exactly (SC3a's guarantee, on the table it was made for);
 - the shipped table itself keeps every winner, ranked pool and deprioritized
   list, and its estimate order with the SC3b models removed is the old order.
-  What it does change is checked exactly: the extra exclusions and estimates
-  are the SC3b models', and savings move only in tier_powerful, where the
-  baseline becomes claude-fable-5-2 or gpt-6.2-astra;
+  What it does change is checked exactly: the extra estimates are the SC3b
+  models'. Exclusions and savings are identical across the grid, because the
+  savings baseline is the most expensive *other* provider, each represented by
+  its cheapest model (SC3a review fix 3), and no SC3b model is its provider's
+  cheapest at these cache splits (gpt-6.2-sol ties gpt-6.1-sol and loses the
+  model_id tie-break). Savings move only where gemini-4-neon undercuts
+  gemini-3.1-pro-preview (tier_powerful, more than ~95% cached), pinned in
+  test_sc3b_savings_move_only_through_gemini_4_neon;
 - tests/fixtures/shipped_routing_snapshot_sc3b.json, generated once from the
   SC3b table (`python tests/test_shipped_routing_snapshot.py sc3b`), pins its
   full routing so any later change shows up. Same rule: never regenerate it to
@@ -32,7 +37,6 @@ import sys
 from pathlib import Path
 
 import providers
-from pricing import compute_savings
 from pricing_table import tier_models
 from router import route
 
@@ -49,9 +53,6 @@ SC3B_MODELS = {
     ("gemini", "tier_powerful"): ["gemini-4-neon"],
 }
 SC3B_IDS = {m for ms in SC3B_MODELS.values() for m in ms}
-# The SC3b models dearer than every other row of their tier, which become the
-# savings baseline (most expensive eligible model) in tier_powerful.
-SC3B_BASELINES = {"claude-fable-5-2", "gpt-6.2-astra"}
 
 TIERS = ["tier_fast", "tier_balanced", "tier_powerful"]
 VOLUMES = [(1000, 500), (200_000, 500), (20, 50_000)]
@@ -166,31 +167,17 @@ def test_shipped_table_routes_identically_to_sc3b_snapshot():
     _assert_same(json.loads(FIXTURE_SC3B.read_text()), compute())
 
 
-def _savings_without_sc3b(d) -> dict | None:
-    """The savings route() would report if the SC3b models were not in the pool."""
-    pool = [e for e in d.all_estimates
-            if {"provider_id": e.provider_id, "model_id": e.model_id} in (d.ranked_entries or [])
-            and e.model_id not in SC3B_IDS]
-    if len(pool) < 2:
-        return None
-    base = max(pool, key=lambda e: e.total_cost_usd)
-    if base.total_cost_usd <= d.winner.total_cost_usd:
-        return None
-    return {k: compute_savings(d.winner, base)[k] for k in OLD_SAVINGS_KEYS}
-
-
 def test_sc3b_changes_no_winner_and_only_adds_its_own_models():
     """Against the pre-SC3a fixture, case by case: SC3b keeps every winner, ranked
-    pool and deprioritized list; the old estimates keep their order; the extra
-    estimates and exclusions are exactly the SC3b models'; and savings change only
-    through the baseline, which is then an SC3b flagship in tier_powerful."""
+    pool, deprioritized list, exclusion row and savings figure; the old estimates
+    keep their order; the extra estimates are exactly the SC3b models'."""
     expected = json.loads(FIXTURE.read_text())
     reg = shipped_registry()
-    savings_moved = set()
+    vs_models = set()
     for name, kw in cases():
         d, exp = route(reg, **kw), expected["cases"][name]
         act = project(d)
-        for key in ("winner", "ranked_pool", "deprioritized"):
+        for key in ("winner", "ranked_pool", "deprioritized", "excluded", "savings"):
             assert act[key] == exp[key], (name, key)
         assert d.winner is None or d.winner.model_id not in SC3B_IDS, name
         group = "|".join(name.split("|")[:3])
@@ -199,18 +186,71 @@ def test_sc3b_changes_no_winner_and_only_adds_its_own_models():
             == {m for (_, t), ms in SC3B_MODELS.items() if t == kw["tier"] for m in ms}
         assert [e.provider_id for e in d.all_estimates
                 if e.is_configured and e.model_id not in SC3B_IDS] == exp["configured"], name
-        assert [[x["provider_id"], " ".join(x["reason"].split()[:4])]
-                for x in d.excluded if x["model_id"] not in SC3B_IDS] == exp["excluded"], name
-        assert _savings_without_sc3b(d) == exp["savings"], name
-        if act["savings"] != exp["savings"]:
-            assert kw["tier"] == "tier_powerful", name
-            assert d.savings["vs_model_id"] in SC3B_BASELINES, name
-            savings_moved.add(name)
-    # 72 of the 144 tier_powerful cases: every one with at least two eligible
-    # models and Anthropic or OpenAI keyed (the "all", "no_groq" and
-    # "anthropic+openai" key sets), never another tier.
-    assert len(savings_moved) == 72
-    assert {n.split("|")[3] for n in savings_moved} == {"all", "no_groq", "anthropic+openai"}
+        # One excluded row per provider; a list tier names all its models.
+        for x in d.excluded:
+            added = SC3B_MODELS.get((x["provider_id"], kw["tier"]))
+            assert x["model_id"] not in SC3B_IDS, name
+            if added:
+                assert set(added) < set(x["model_ids"]), name
+        if d.savings is not None:
+            vs_models.add(d.savings["vs_model_id"])
+    # The baseline is always a provider's cheapest model, never an SC3b row here.
+    assert vs_models and not vs_models & SC3B_IDS
+
+
+def _route_both(tier, inp, out, cached, keys):
+    kw = dict(user_keys={k: "sk-test-FAKE" for k in keys}, health_aware=False)
+    old = providers._build_providers(strip_sc3b(shipped_table()))
+    return (route(old, tier, inp, out, cached_input_tokens=cached, **kw),
+            route(shipped_registry(), tier, inp, out, cached_input_tokens=cached, **kw))
+
+
+def _sv(d):
+    s = d.savings
+    return None if s is None else (s["vs_provider"], s["vs_model_id"], s["saved_usd"], s["saved_pct"])
+
+
+def test_sc3b_headline_savings_unchanged_at_1000_500():
+    # Every key: same winner and the same Opus/Sonnet/Grok baseline as before
+    # SC3b. Single-key callers: savings stay null (no other provider), even
+    # where the provider now lists Fable, Astra or a second Gemini model.
+    for tier in ("tier_fast", "tier_balanced", "tier_powerful"):
+        for keys in [ALL, [p for p in ALL if p != "groq"]] + [[p] for p in ALL]:
+            old, new = _route_both(tier, 1000, 500, 0, keys)
+            assert (new.winner.model_id, _sv(new)) == (old.winner.model_id, _sv(old)), (tier, keys)
+            if len(keys) == 1:
+                assert new.savings is None, (tier, keys)
+    _, new = _route_both("tier_powerful", 1000, 500, 0, ALL)
+    assert _sv(new) == ("Anthropic", "claude-opus-5-5", 0.01355, 96.79)
+
+
+def test_sc3b_savings_move_only_through_gemini_4_neon():
+    # tier_powerful, 100000 input, 99% cached, 1000 output: gemini-4-neon
+    # (3/15, cache 0.15) is now Gemini's cheapest model, below
+    # gemini-3.1-pro-preview (2/12, cache 0.20).
+    args = ("tier_powerful", 100_000, 1000, 99_000)
+    # Gemini only: the one winner change in SC3b's grid; savings stay null.
+    old, new = _route_both(*args, ["gemini"])
+    assert (old.winner.model_id, new.winner.model_id) == ("gemini-3.1-pro-preview", "gemini-4-neon")
+    assert old.savings is None and new.savings is None
+    # Gemini wins against a dearer provider: the winner is cheaper, so the
+    # saving vs the same baseline (Opus) grows.
+    old, new = _route_both(*args, ["anthropic", "gemini"])
+    assert new.winner.model_id == "gemini-4-neon"
+    assert _sv(old) == ("Anthropic", "claude-opus-5-5", 0.01, 22.83)
+    assert _sv(new) == ("Anthropic", "claude-opus-5-5", 0.01095, 25.0)
+    # Gemini is the baseline: it is now represented by neon, so the saving shrinks.
+    old, new = _route_both(*args, ["openai", "gemini"])
+    assert old.winner.model_id == new.winner.model_id == "gpt-6.1-sol"
+    assert _sv(old) == ("Google Gemini", "gemini-3.1-pro-preview", 0.0119, 35.21)
+    assert _sv(new) == ("Google Gemini", "gemini-4-neon", 0.01095, 33.33)
+    # Every key: Gemini neither wins nor is the dearest provider (at 99% cached
+    # grok-4.7's 0.50 cache rate puts it above Opus), so nothing changes.
+    old, new = _route_both(*args, ALL)
+    assert _sv(old) == _sv(new) and _sv(new)[:2] == ("xAI Grok", "grok-4.7")
+    # At 95% cached, gemini-3.1-pro-preview is still Gemini's cheapest: no change.
+    old, new = _route_both("tier_powerful", 100_000, 1000, 95_000, ["openai", "gemini"])
+    assert _sv(old) == _sv(new)
 
 
 def test_snapshot_grid_is_not_trivial():
