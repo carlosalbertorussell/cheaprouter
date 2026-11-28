@@ -39,14 +39,19 @@ The MCP endpoint (streamable HTTP) is `https://cheaprouter.mcpize.run/mcp`.
 
 | Provider | Region | Tier fast | Tier balanced | Tier powerful |
 |----------|--------|-----------|---------------|---------------|
-| Anthropic | US | claude-haiku-5-5 | claude-sonnet-5-5 | claude-opus-5-5 |
-| OpenAI | US | gpt-6-luna | gpt-6.1-terra | gpt-6.1-sol |
-| Google Gemini | US | gemini-3.1-flash-lite | gemini-3.1-flash-lite | gemini-3.1-pro-preview |
+| Anthropic | US | claude-haiku-5-5 | claude-sonnet-5-5 | claude-opus-5-5, claude-fable-5-2 |
+| OpenAI | US | gpt-6-luna | gpt-6.1-terra | gpt-6.1-sol, gpt-6.2-sol, gpt-6.2-astra |
+| Google Gemini | US | gemini-3.1-flash-lite, gemini-3.5-flash-lite | gemini-3.1-flash-lite, gemini-4-hydrogen | gemini-3.1-pro-preview, gemini-4-neon |
 | Groq | US | openai/gpt-oss-20b | openai/gpt-oss-120b | openai/gpt-oss-120b |
 | Mistral AI | EU | mistral-small-latest | mistral-large-latest | mistral-large-latest |
 | DeepSeek | CN | deepseek-flash | deepseek-flash | deepseek-v4-pro |
 | Alibaba Qwen | CN | qwen-flash | qwen-plus | qwen-max |
 | xAI Grok | US | grok-4.3 | grok-4.3 | grok-4.7 |
+
+Where a cell names several models, the provider lists them all in that tier and
+each is priced and ranked on its own; the router picks the cheapest model, not
+just the cheapest provider. Exact prices are in `prices.json` and
+[MCPIZE_LISTING.md](MCPIZE_LISTING.md).
 
 > **Note on CN providers (DeepSeek, Qwen):** Latency from Buenos Aires is ~390ms.
 > Pass `latency_sensitive: true` to route_completion to exclude them automatically
@@ -174,7 +179,8 @@ Full reference with return shapes: [MCPIZE_DOCS.md](MCPIZE_DOCS.md).
 The response's `cost.actual_cost_usd` prices the tokens the provider reported,
 with the cache-read rate applied to `cached_input_tokens`. `cost.savings` compares
 the provider that answered (after any failover) with the most expensive eligible
-provider (`savings.vs_provider_id`), both priced at the actual token counts.
+model (`savings.vs_model_id`, its provider in `savings.vs_provider_id`), both priced
+at the actual token counts. That baseline can be another model of the same provider.
 `cost.estimated_savings` is the pre-flight figure for the routed winner.
 
 ### The pricing server
