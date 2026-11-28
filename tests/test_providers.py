@@ -186,6 +186,21 @@ def test_sc3b_models_are_drift_checked_by_their_own_openrouter_ids():
     assert isinstance(ids["anthropic"]["tier_fast"], str)
 
 
+def test_mistral_and_deepseek_refresh_ids_name_the_current_feed_models():
+    # The undated ids (mistralai/mistral-small, mistralai/mistral-large,
+    # deepseek/deepseek-flash) left the OpenRouter feed or point at older models.
+    # Remapped 2026-11-28 to the models the API aliases resolve to (notes.mistral,
+    # notes.deepseek), whose feed prices equal the table's.
+    from pricing_table import raw_table
+    ids = {pid: p["refresh"]["ids"] for pid, p in raw_table()["providers"].items()
+           if pid in ("mistral", "deepseek")}
+    assert ids["mistral"] == {"tier_fast": "mistralai/mistral-small-2603",
+                              "tier_balanced": "mistralai/mistral-large-4-0",
+                              "tier_powerful": "mistralai/mistral-large-4-0"}
+    assert ids["deepseek"] == {"tier_fast": "deepseek/deepseek-v4.1-flash-1017",
+                               "tier_balanced": "deepseek/deepseek-v4.1-flash-1017",
+                               "tier_powerful": "deepseek/deepseek-v4-pro"}
+
 def test_gpt_6_2_sol_ties_gpt_6_1_sol_and_the_older_id_ranks_first():
     # SC3b: same prices, so the ST6/SC3a tie-break (cost, latency, provider_id,
     # model_id) keeps gpt-6.1-sol first; gpt-6.2-sol is its same-price failover.

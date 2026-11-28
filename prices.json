@@ -289,9 +289,9 @@
       "refresh": {
         "strategy": "openrouter",
         "ids": {
-          "tier_fast": "mistralai/mistral-small",
-          "tier_balanced": "mistralai/mistral-large",
-          "tier_powerful": "mistralai/mistral-large"
+          "tier_fast": "mistralai/mistral-small-2603",
+          "tier_balanced": "mistralai/mistral-large-4-0",
+          "tier_powerful": "mistralai/mistral-large-4-0"
         }
       }
     },
@@ -327,8 +327,8 @@
       "refresh": {
         "strategy": "openrouter",
         "ids": {
-          "tier_fast": "deepseek/deepseek-flash",
-          "tier_balanced": "deepseek/deepseek-flash",
+          "tier_fast": "deepseek/deepseek-v4.1-flash-1017",
+          "tier_balanced": "deepseek/deepseek-v4.1-flash-1017",
           "tier_powerful": "deepseek/deepseek-v4-pro"
         }
       }
