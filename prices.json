@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "verified_at": "2026-11-14",
-  "verified_by": "Verified 2026-11-14 (SC1e full price re-check) by the owner against each provider's official pricing page: all 8 providers now checked today - Anthropic, OpenAI, Gemini, Mistral, DeepSeek and Grok in SC1e, Groq and Qwen in SC1d (below). RE-READ, NO PRICE CHANGE on any input/output rate. OpenAI cache-read now modelled (gpt-6-luna 0.01, gpt-6.1-terra 0.05, gpt-6.1-sol 0.10, developers.openai.com/api/docs/pricing; cache-write not modelled). Context windows updated from the providers' model pages: Claude 5.5 Haiku/Sonnet/Opus 1000000 (platform.claude.com, '1M tokens'); gpt-6-luna/gpt-6.1-terra/gpt-6.1-sol 1050000; mistral-small-latest 256000 ('256k', conservative reading); mistral-large-latest 1000000; grok-4.3 1000000; grok-4.7 500000 and Gemini unchanged. Priced-page links refreshed for Anthropic, OpenAI, Gemini and Mistral. Not adopted (owner decisions): gemini-4-hydrogen, Ministral 3 3B/8B, and all promo prices. No number taken from OpenRouter or aggregators. Prior: Verified 2026-11-01 (SC1c catalog sweep) against each provider's current pricing pages. RE-READ & updated: OpenAI (gpt-4o-mini/gpt-4o/o3 all deprecated & off the pricing page -> migrated to gpt-6-luna/gpt-6.1-terra/gpt-6.1-sol, prices read from developers.openai.com; cache rates not published there, omitted; context_window carried, not re-read); Mistral (Large 3->Large 4 0.7/2.1, Small 4 cache 0.015/Large 4 cache 0.07 now modelled, docs.mistral.ai); DeepSeek (deepseek-v4-flash renamed deepseek-flash per api-docs.deepseek.com; off-peak prices identical); Grok (grok-4.6->grok-4.7 flagship, same price, docs.x.ai; grok-4.3 still listed, unchanged). RE-READ, NO CHANGE: Gemini (3.1-flash-lite 0.25/1.5 and 3.1-pro-preview 2/12 still current, ai.google.dev; gemini-4-argon flagship at promo 2/10 until Dec 1 then 4/20 - not adopted to avoid a promo-priced anchor). NOT RE-READ on 2026-11-01: Groq and Qwen (no priced page found then; both re-read 2026-11-14 in SC1d, below). Anthropic migrated to the 5.5 line (claude-haiku-5-5 / claude-sonnet-5-5 / claude-opus-5-5; IDs from platform.claude.com, prices from claude.com/pricing; 4.x now legacy, ~10x cheaper on Haiku). No number taken from OpenRouter or aggregators. Prior: 2026-10-12 (SC1b), 2026-09-05 (SC1). SC1d (2026-11-14, Groq and Qwen only; table-wide verified_at stays 2026-11-01 because the other six providers were not re-read): Groq MIGRATED - llama-3.1-8b-instant / llama-3.3-70b-versatile were shut down 2026-08-16 for free and developer accounts (console.groq.com/docs/deprecations) -> openai/gpt-oss-20b (fast, 0.075/0.30, cache 0.037) and openai/gpt-oss-120b (balanced+powerful, 0.15/0.60, cache 0.075), ctx 131072, prices re-read from the console.groq.com/docs/model/openai/* pages and checked by the owner on 2026-11-14; cache modelled because console.groq.com/docs/prompt-caching lists both models. Qwen RE-READ, NO PRICE CHANGE from alibabacloud.com/help/en/model-studio/model-pricing (Singapore): qwen-flash 0.05/0.40, qwen-plus 0.40/1.20 non-thinking, qwen-max 1.60/6.40 cache 0.32; priced-page link fixed (was /models, no prices); base_url switched to the Singapore host dashscope-intl.aliyuncs.com per alibabacloud.com/help/en/model-studio/base-url (dashscope.aliyuncs.com is China (Beijing)). Qwen context windows carried, not shown on either page.",
+  "verified_by": "SC3b (2026-11-23, models added only): the owner checked six new models against each provider's pricing page and they matched - claude-fable-5-2, gpt-6.2-sol, gpt-6.2-astra, gemini-3.5-flash-lite, gemini-4-hydrogen (balanced) and gemini-4-neon (see the *_sc3b notes); existing rows were not re-read, so verified_at stays 2026-11-14. Prior: Verified 2026-11-14 (SC1e full price re-check) by the owner against each provider's official pricing page: all 8 providers now checked today - Anthropic, OpenAI, Gemini, Mistral, DeepSeek and Grok in SC1e, Groq and Qwen in SC1d (below). RE-READ, NO PRICE CHANGE on any input/output rate. OpenAI cache-read now modelled (gpt-6-luna 0.01, gpt-6.1-terra 0.05, gpt-6.1-sol 0.10, developers.openai.com/api/docs/pricing; cache-write not modelled). Context windows updated from the providers' model pages: Claude 5.5 Haiku/Sonnet/Opus 1000000 (platform.claude.com, '1M tokens'); gpt-6-luna/gpt-6.1-terra/gpt-6.1-sol 1050000; mistral-small-latest 256000 ('256k', conservative reading); mistral-large-latest 1000000; grok-4.3 1000000; grok-4.7 500000 and Gemini unchanged. Priced-page links refreshed for Anthropic, OpenAI, Gemini and Mistral. Not adopted (owner decisions): gemini-4-hydrogen, Ministral 3 3B/8B, and all promo prices. No number taken from OpenRouter or aggregators. Prior: Verified 2026-11-01 (SC1c catalog sweep) against each provider's current pricing pages. RE-READ & updated: OpenAI (gpt-4o-mini/gpt-4o/o3 all deprecated & off the pricing page -> migrated to gpt-6-luna/gpt-6.1-terra/gpt-6.1-sol, prices read from developers.openai.com; cache rates not published there, omitted; context_window carried, not re-read); Mistral (Large 3->Large 4 0.7/2.1, Small 4 cache 0.015/Large 4 cache 0.07 now modelled, docs.mistral.ai); DeepSeek (deepseek-v4-flash renamed deepseek-flash per api-docs.deepseek.com; off-peak prices identical); Grok (grok-4.6->grok-4.7 flagship, same price, docs.x.ai; grok-4.3 still listed, unchanged). RE-READ, NO CHANGE: Gemini (3.1-flash-lite 0.25/1.5 and 3.1-pro-preview 2/12 still current, ai.google.dev; gemini-4-argon flagship at promo 2/10 until Dec 1 then 4/20 - not adopted to avoid a promo-priced anchor). NOT RE-READ on 2026-11-01: Groq and Qwen (no priced page found then; both re-read 2026-11-14 in SC1d, below). Anthropic migrated to the 5.5 line (claude-haiku-5-5 / claude-sonnet-5-5 / claude-opus-5-5; IDs from platform.claude.com, prices from claude.com/pricing; 4.x now legacy, ~10x cheaper on Haiku). No number taken from OpenRouter or aggregators. Prior: 2026-10-12 (SC1b), 2026-09-05 (SC1). SC1d (2026-11-14, Groq and Qwen only; table-wide verified_at stays 2026-11-01 because the other six providers were not re-read): Groq MIGRATED - llama-3.1-8b-instant / llama-3.3-70b-versatile were shut down 2026-08-16 for free and developer accounts (console.groq.com/docs/deprecations) -> openai/gpt-oss-20b (fast, 0.075/0.30, cache 0.037) and openai/gpt-oss-120b (balanced+powerful, 0.15/0.60, cache 0.075), ctx 131072, prices re-read from the console.groq.com/docs/model/openai/* pages and checked by the owner on 2026-11-14; cache modelled because console.groq.com/docs/prompt-caching lists both models. Qwen RE-READ, NO PRICE CHANGE from alibabacloud.com/help/en/model-studio/model-pricing (Singapore): qwen-flash 0.05/0.40, qwen-plus 0.40/1.20 non-thinking, qwen-max 1.60/6.40 cache 0.32; priced-page link fixed (was /models, no prices); base_url switched to the Singapore host dashscope-intl.aliyuncs.com per alibabacloud.com/help/en/model-studio/base-url (dashscope.aliyuncs.com is China (Beijing)). Qwen context windows carried, not shown on either page.",
   "max_age_days": 45,
   "currency": "USD",
   "unit": "per_1m_tokens",
@@ -16,7 +16,7 @@
     "grok": "https://docs.x.ai/docs/models"
   },
   "notes": {
-    "grok": "grok-4.3 (fast+balanced) and grok-4.7 (flagship) current on docs.x.ai as of 2026-11-01; grok-4.7 replaced grok-4.6 at the same price (2/6/0.5). grok-4.20 variants priced same as 4.3; grok-build-0.1 (256k) is cheaper (1/2) but build-oriented, not adopted for general use. SC1e (2026-11-14): prices unchanged; grok-4.3 context 1,000,000 per docs.x.ai (was 131072); grok-4.7 500k unchanged.",
+    "grok": "grok-4.3 (fast+balanced) and grok-4.7 (flagship) current on docs.x.ai as of 2026-11-01; grok-4.7 replaced grok-4.6 at the same price (2/6/0.5). grok-4.20 variants priced same as 4.3; grok-build-0.1 (500k context per its docs.x.ai model page, not 256k as this note said) was cheaper (1/2) but build-oriented and never adopted; it reached end of life on 2026-11-19 and is no longer served on the API (docs.x.ai/developers/release-notes; SC3b). SC1e (2026-11-14): prices unchanged; grok-4.3 context 1,000,000 per docs.x.ai (was 131072); grok-4.7 500k unchanged. SC3b (2026-11-23): grok-4.7 context 500k, as the row says.",
     "caching": "cached_input_price_per_1m modelled for Anthropic, OpenAI (since SC1e, 2026-11-14), Gemini, Groq, Mistral, DeepSeek, Grok and qwen-max (see each model row for the rate). Only the cache-read rate is modelled; cache-write surcharges (Anthropic, OpenAI) are not. qwen-flash/qwen-plus (implicit cache 20% of input) offer cache but are not modelled here - they bill cache tokens at the full input rate (never advantaged). Backlog.",
     "deepseek": "Encoded at OFF-PEAK rates. DeepSeek bills peak hours (01:00-04:00 & 06:00-10:00 UTC, Mon-Fri, excluding Chinese public holidays) at 2x. deepseek-chat/deepseek-reasoner retired 2026-07-24; deepseek-v4-flash renamed to deepseek-flash 2026-11 (legacy name still accepted). deepseek-flash now runs on DeepSeek-V4.1-Flash-1017 (upgraded 2026-10-17, same ID and price; api-docs.deepseek.com/updates). Now deepseek-flash / deepseek-v4-pro. SC4 to model time-of-day.",
     "qwen": "Encoded at International (Singapore) rates, served from the Singapore endpoint https://dashscope-intl.aliyuncs.com/compatible-mode (per https://www.alibabacloud.com/help/en/model-studio/base-url: dashscope-intl = Singapore, dashscope = China (Beijing); API keys are region-bound, so a Singapore key is needed). Switched from dashscope.aliyuncs.com 2026-11-14 (SC1d). qwen-turbo deprecated -> qwen-flash. 2026-11-14 RE-READ, NO CHANGE from https://www.alibabacloud.com/help/en/model-studio/model-pricing: qwen-flash 0.05/0.40 (0-256K), qwen-plus 0.40/1.20 non-thinking (0-256K), qwen-max 1.60/6.40 (cache 0.32). Context windows are not shown on the pricing page and are carried. Newer models seen and not adopted (qwen3.7-flash per-request tiering, qwen3.7-plus promo ambiguity, qwen3.8-max): separate decision. SC4 to model region.",
@@ -27,7 +27,11 @@
     "anthropic_lifecycle": "Migrated 2026-11-01 to the 5.5 line (IDs confirmed on platform.claude.com, prices on claude.com/pricing): claude-haiku-5-5 0.10/0.50 (cache 0.01), claude-sonnet-5-5 2/10 (0.10), claude-opus-5-5 4/20 (0.20). Replaced the now-legacy Haiku 4.5 / Sonnet 4.6 / Opus 4.6 (were 1/5, 3/15, 5/25) - Haiku ~10x cheaper. Haiku 5.5 prices are the <=100K-token tier; >100K bills higher (0.50/2.50, cache 0.05) - standard-context rates encoded, SC4 for the cliff. SC1e (2026-11-14): prices unchanged on platform.claude.com/docs/en/about-claude/pricing; context window 1M for all three (platform.claude.com models overview); all three Active.",
     "groq_lifecycle": "Migrated 2026-11-14 (SC1d): llama-3.1-8b-instant and llama-3.3-70b-versatile were shut down 2026-08-16 for free and developer accounts (https://console.groq.com/docs/deprecations; still offered to enterprise at an unpublished price). A BYOK developer key would get a non-transient 404 with no failover. Now openai/gpt-oss-20b (fast) 0.075/0.30, cache 0.037 (https://console.groq.com/docs/model/openai/gpt-oss-20b; the 20b page shows 0.037, not the 0.0375 a strict 50% would give) and openai/gpt-oss-120b (balanced+powerful) 0.15/0.60, cache 0.075 (https://console.groq.com/docs/model/openai/gpt-oss-120b). Cache modelled because https://console.groq.com/docs/prompt-caching lists both. ctx 131072. Prices checked by the owner on 2026-11-14. The '/' in these model IDs is Groq's own naming, not an OpenRouter id.",
     "mistral": "SC1e (2026-11-14), docs.mistral.ai: mistral-small-latest resolves to mistral-small-2603 (Mistral Small 4, context '256k', encoded as 256000, the conservative reading of 256k vs 262144); mistral-large-latest resolves to Mistral Large 4 (context 1M). Prices unchanged at https://docs.mistral.ai/inference/pricing (Small 4 0.15/0.60/0.015, Large 4 0.70/2.10/0.07, no sale price shown). Flagged, NOT adopted (owner decision C): Ministral 3 3B and 8B (cheaper, much smaller models); revisit with S7 capability scoring.",
-    "gemini": "SC1e (2026-11-14), aistudio.google.com/docs/pricing: 3.1-flash-lite and 3.1-pro-preview unchanged. Promos NOT adopted: gemini-4-argon and gemini-4-carbon 2/10 through 2026-11-30, then 4/20; gemini-3.8-flash and gemini-3.6-flash 0.75/3.75 through 2026-12-31. Flagged, NOT adopted (owner decision B): gemini-4-hydrogen (1.50/7.50, cache 0.075; looks Flash-class, name unconfirmed outside Google's docs); revisit with S7 capability scoring. gemini-3.1-flash-lite shuts down 2027-05-07 (replacement gemini-3.5-flash-lite)."
+    "gemini": "SC1e (2026-11-14), aistudio.google.com/docs/pricing: 3.1-flash-lite and 3.1-pro-preview unchanged. Promos NOT adopted: gemini-4-argon and gemini-4-carbon 2/10 through 2026-11-30, then 4/20; gemini-3.8-flash and gemini-3.6-flash 0.75/3.75 through 2026-12-31. SC1e owner decision B (not adopting gemini-4-hydrogen as powerful) stands for powerful; SC3b adds it to BALANCED (see gemini_sc3b). gemini-3.1-flash-lite shuts down 2027-05-07 (replacement gemini-3.5-flash-lite).",
+    "anthropic_sc3b": "SC3b, owner-verified 2026-11-23 against the provider pricing page; existing rows unchanged. tier_powerful adds claude-fable-5-2 8/40/0.20, context 1000000 (https://platform.claude.com/docs/en/about-claude/pricing). Capability: \"Claude Fable 5.2 (claude-fable-5-2) is Anthropic's most capable model open to all customers. It's built for demanding reasoning and long-horizon agentic work.\" (https://platform.claude.com/docs/en/about-claude/models/choosing-a-model). Thinking is always on, so it is a slow choice; latency is modelled per provider, so the router cannot tell it from Opus 5.5. claude-opus-5-5 stays first and cheaper. OpenRouter id confirmed present in the openrouter.ai/api/v1/models feed on 2026-11-28 and follows the provider's existing refresh.ids pattern (id lookup only; no number taken from the feed), so the daily drift check covers it (anthropic/claude-fable-5.2). Not added: claude-mythos-5-2 (verified organisations only).",
+    "openai_sc3b": "SC3b, owner-verified 2026-11-23 against the provider pricing page; existing rows unchanged. tier_powerful adds gpt-6.2-sol 2/10/0.10 and gpt-6.2-astra 8/40/0.40, context 1050000 (https://developers.openai.com/api/docs/pricing, Standard). gpt-6.2-sol: \"Our go-to model for everyday work, from coding to powering agents at scale.\" (https://developers.openai.com/api/docs/models/gpt-6.2-sol); it is priced exactly like gpt-6.1-sol, so the two tie and the model_id tie-break keeps gpt-6.1-sol first; gpt-6.2-sol is its same-price failover. gpt-6.2-astra: \"Our most capable model for your hardest projects, from start to finish.\" (https://developers.openai.com/api/docs/models/gpt-6.2-astra). Both GPT-6.2 models have a long-context meter (see long_context; SC4). OpenRouter id confirmed present in the openrouter.ai/api/v1/models feed on 2026-11-28 and follows the provider's existing refresh.ids pattern (id lookup only; no number taken from the feed), so the daily drift check covers it (openai/gpt-6.2-sol, openai/gpt-6.2-astra).",
+    "gemini_sc3b": "SC3b, owner-verified 2026-11-23 against the provider pricing page; existing rows unchanged (https://aistudio.google.com/docs/pricing, Standard, Paid tier). tier_fast adds gemini-3.5-flash-lite 0.30/2.50/0.03: \"A cost-efficient model, optimized for high-volume agentic tasks, translation, and simple data processing.\" It is the named replacement for gemini-3.1-flash-lite (shutdown 2027-05-07); its cache storage fee is not modelled. tier_balanced adds gemini-4-hydrogen 1.50/7.50/0.075 (balanced, NOT powerful): \"Fast and cost-efficient for everyday coding and agentic workflows.\" (https://aistudio.google.com/docs/choosing-a-model, whose migration table maps gemini-3.8-flash to gemini-4-hydrogen, confirming the Flash-class read in SC1e decision B). tier_powerful adds gemini-4-neon 3/15/0.15: \"Brings frontier-level intelligence with fast end-to-end task completion across complex software engineering, knowledge work, and science workflows\"; the same migration table names it the successor of gemini-3.1-pro-preview, and the pricing page says \"Neon has no promotional price.\" Context 1048576 for all three. Hydrogen and Neon cache is implicit only. OpenRouter id confirmed present in the openrouter.ai/api/v1/models feed on 2026-11-28 and follows the provider's existing refresh.ids pattern (id lookup only; no number taken from the feed), so the daily drift check covers it (google/gemini-3.5-flash-lite, google/gemini-4-hydrogen, google/gemini-4-neon). Not added: gemini-4-carbon and gemini-4-argon (promo).",
+    "sc3b_not_added": "SC3b owner decisions (2026-11-23), not added: zai-glm-5-3-flash (Mistral-hosted third-party model); qwen4-max (thinking mode on by default; hold until the client can disable thinking per model); qwen3.7-flash (priced by prompt size; wait for SC4); any model on a promo price."
   },
   "providers": {
     "anthropic": {
@@ -54,20 +58,32 @@
           "context_window": 1000000,
           "cached_input_price_per_1m": 0.1
         },
-        "tier_powerful": {
-          "model_id": "claude-opus-5-5",
-          "input_price_per_1m": 4.0,
-          "output_price_per_1m": 20.0,
-          "context_window": 1000000,
-          "cached_input_price_per_1m": 0.2
-        }
+        "tier_powerful": [
+          {
+            "model_id": "claude-opus-5-5",
+            "input_price_per_1m": 4.0,
+            "output_price_per_1m": 20.0,
+            "context_window": 1000000,
+            "cached_input_price_per_1m": 0.2
+          },
+          {
+            "model_id": "claude-fable-5-2",
+            "input_price_per_1m": 8.0,
+            "output_price_per_1m": 40.0,
+            "context_window": 1000000,
+            "cached_input_price_per_1m": 0.2
+          }
+        ]
       },
       "refresh": {
         "strategy": "openrouter",
         "ids": {
           "tier_fast": "anthropic/claude-haiku-5.5",
           "tier_balanced": "anthropic/claude-sonnet-5.5",
-          "tier_powerful": "anthropic/claude-opus-5.5"
+          "tier_powerful": {
+            "claude-opus-5-5": "anthropic/claude-opus-5.5",
+            "claude-fable-5-2": "anthropic/claude-fable-5.2"
+          }
         }
       }
     },
@@ -92,20 +108,40 @@
           "context_window": 1050000,
           "cached_input_price_per_1m": 0.05
         },
-        "tier_powerful": {
-          "model_id": "gpt-6.1-sol",
-          "input_price_per_1m": 2.0,
-          "output_price_per_1m": 10.0,
-          "context_window": 1050000,
-          "cached_input_price_per_1m": 0.1
-        }
+        "tier_powerful": [
+          {
+            "model_id": "gpt-6.1-sol",
+            "input_price_per_1m": 2.0,
+            "output_price_per_1m": 10.0,
+            "context_window": 1050000,
+            "cached_input_price_per_1m": 0.1
+          },
+          {
+            "model_id": "gpt-6.2-sol",
+            "input_price_per_1m": 2.0,
+            "output_price_per_1m": 10.0,
+            "context_window": 1050000,
+            "cached_input_price_per_1m": 0.1
+          },
+          {
+            "model_id": "gpt-6.2-astra",
+            "input_price_per_1m": 8.0,
+            "output_price_per_1m": 40.0,
+            "context_window": 1050000,
+            "cached_input_price_per_1m": 0.4
+          }
+        ]
       },
       "refresh": {
         "strategy": "openrouter",
         "ids": {
           "tier_fast": "openai/gpt-6-luna",
           "tier_balanced": "openai/gpt-6.1-terra",
-          "tier_powerful": "openai/gpt-6.1-sol"
+          "tier_powerful": {
+            "gpt-6.1-sol": "openai/gpt-6.1-sol",
+            "gpt-6.2-sol": "openai/gpt-6.2-sol",
+            "gpt-6.2-astra": "openai/gpt-6.2-astra"
+          }
         }
       }
     },
@@ -116,34 +152,70 @@
       "api_key_env": "GEMINI_API_KEY",
       "protocol": "gemini",
       "models": {
-        "tier_fast": {
-          "model_id": "gemini-3.1-flash-lite",
-          "input_price_per_1m": 0.25,
-          "output_price_per_1m": 1.5,
-          "context_window": 1048576,
-          "cached_input_price_per_1m": 0.025
-        },
-        "tier_balanced": {
-          "model_id": "gemini-3.1-flash-lite",
-          "input_price_per_1m": 0.25,
-          "output_price_per_1m": 1.5,
-          "context_window": 1048576,
-          "cached_input_price_per_1m": 0.025
-        },
-        "tier_powerful": {
-          "model_id": "gemini-3.1-pro-preview",
-          "input_price_per_1m": 2.0,
-          "output_price_per_1m": 12.0,
-          "context_window": 1048576,
-          "cached_input_price_per_1m": 0.2
-        }
+        "tier_fast": [
+          {
+            "model_id": "gemini-3.1-flash-lite",
+            "input_price_per_1m": 0.25,
+            "output_price_per_1m": 1.5,
+            "context_window": 1048576,
+            "cached_input_price_per_1m": 0.025
+          },
+          {
+            "model_id": "gemini-3.5-flash-lite",
+            "input_price_per_1m": 0.3,
+            "output_price_per_1m": 2.5,
+            "context_window": 1048576,
+            "cached_input_price_per_1m": 0.03
+          }
+        ],
+        "tier_balanced": [
+          {
+            "model_id": "gemini-3.1-flash-lite",
+            "input_price_per_1m": 0.25,
+            "output_price_per_1m": 1.5,
+            "context_window": 1048576,
+            "cached_input_price_per_1m": 0.025
+          },
+          {
+            "model_id": "gemini-4-hydrogen",
+            "input_price_per_1m": 1.5,
+            "output_price_per_1m": 7.5,
+            "context_window": 1048576,
+            "cached_input_price_per_1m": 0.075
+          }
+        ],
+        "tier_powerful": [
+          {
+            "model_id": "gemini-3.1-pro-preview",
+            "input_price_per_1m": 2.0,
+            "output_price_per_1m": 12.0,
+            "context_window": 1048576,
+            "cached_input_price_per_1m": 0.2
+          },
+          {
+            "model_id": "gemini-4-neon",
+            "input_price_per_1m": 3.0,
+            "output_price_per_1m": 15.0,
+            "context_window": 1048576,
+            "cached_input_price_per_1m": 0.15
+          }
+        ]
       },
       "refresh": {
         "strategy": "openrouter",
         "ids": {
-          "tier_fast": "google/gemini-3.1-flash-lite",
-          "tier_balanced": "google/gemini-3.1-flash-lite",
-          "tier_powerful": "google/gemini-3.1-pro-preview"
+          "tier_fast": {
+            "gemini-3.1-flash-lite": "google/gemini-3.1-flash-lite",
+            "gemini-3.5-flash-lite": "google/gemini-3.5-flash-lite"
+          },
+          "tier_balanced": {
+            "gemini-3.1-flash-lite": "google/gemini-3.1-flash-lite",
+            "gemini-4-hydrogen": "google/gemini-4-hydrogen"
+          },
+          "tier_powerful": {
+            "gemini-3.1-pro-preview": "google/gemini-3.1-pro-preview",
+            "gemini-4-neon": "google/gemini-4-neon"
+          }
         }
       }
     },

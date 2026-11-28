@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import refresh
+from pricing_table import openrouter_id, tier_models
 
 REPO = Path(__file__).resolve().parent.parent
 REAL_TEXT = (REPO / "prices.json").read_text(encoding="utf-8")
@@ -33,20 +34,26 @@ drift_check = _load_cli()
 
 def _feed_for(table, overrides=None, drop=()):
     """An OpenRouter /models response matching the table exactly, with per-field
-    overrides {(provider, tier, field): per_1m_price} and dropped OpenRouter ids."""
+    overrides {(provider, tier, field): per_1m_price} and dropped OpenRouter ids.
+    A tier listing several models (SC3b) maps each model to its own id; an override
+    keyed by tier applies to every model of that tier."""
     overrides = overrides or {}
     by_id = {}
     for pid, prov in table["providers"].items():
         refresh_cfg = prov.get("refresh") or {}
         if refresh_cfg.get("strategy") != "openrouter":
             continue
-        for tier, or_id in refresh_cfg["ids"].items():
-            m = prov["models"][tier]
-            pricing = by_id.setdefault(or_id, {})
-            for field, key in refresh._OR_FIELD_KEYS.items():
-                if field in m:
-                    v = overrides.get((pid, tier, field), m[field])
-                    pricing[key] = repr(v / 1_000_000)
+        for tier in refresh_cfg["ids"]:
+            models = tier_models(prov["models"][tier])
+            for m in models:
+                or_id = openrouter_id(refresh_cfg["ids"], tier, m["model_id"], len(models))
+                if not or_id:
+                    continue
+                pricing = by_id.setdefault(or_id, {})
+                for field, key in refresh._OR_FIELD_KEYS.items():
+                    if field in m:
+                        v = overrides.get((pid, tier, field), m[field])
+                        pricing[key] = repr(v / 1_000_000)
     return {"data": [{"id": i, "pricing": p} for i, p in by_id.items() if i not in drop]}
 
 
