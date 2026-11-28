@@ -39,14 +39,19 @@ The MCP endpoint (streamable HTTP) is `https://cheaprouter.mcpize.run/mcp`.
 
 | Provider | Region | Tier fast | Tier balanced | Tier powerful |
 |----------|--------|-----------|---------------|---------------|
-| Anthropic | US | claude-haiku-5-5 | claude-sonnet-5-5 | claude-opus-5-5 |
-| OpenAI | US | gpt-6-luna | gpt-6.1-terra | gpt-6.1-sol |
-| Google Gemini | US | gemini-3.1-flash-lite | gemini-3.1-flash-lite | gemini-3.1-pro-preview |
+| Anthropic | US | claude-haiku-5-5 | claude-sonnet-5-5 | claude-opus-5-5, claude-fable-5-2 |
+| OpenAI | US | gpt-6-luna | gpt-6.1-terra | gpt-6.1-sol, gpt-6.2-sol, gpt-6.2-astra |
+| Google Gemini | US | gemini-3.1-flash-lite, gemini-3.5-flash-lite | gemini-3.1-flash-lite, gemini-4-hydrogen | gemini-3.1-pro-preview, gemini-4-neon |
 | Groq | US | openai/gpt-oss-20b | openai/gpt-oss-120b | openai/gpt-oss-120b |
 | Mistral AI | EU | mistral-small-latest | mistral-large-latest | mistral-large-latest |
 | DeepSeek | CN | deepseek-flash | deepseek-flash | deepseek-v4-pro |
 | Alibaba Qwen | CN | qwen-flash | qwen-plus | qwen-max |
 | xAI Grok | US | grok-4.3 | grok-4.3 | grok-4.7 |
+
+Where a cell names several models, the provider lists them all in that tier and
+each is priced and ranked on its own; the router picks the cheapest model, not
+just the cheapest provider. Exact prices are in `prices.json` and
+[MCPIZE_LISTING.md](MCPIZE_LISTING.md).
 
 > **Note on CN providers (DeepSeek, Qwen):** Latency from Buenos Aires is ~390ms.
 > Pass `latency_sensitive: true` to route_completion to exclude them automatically
@@ -173,8 +178,10 @@ Full reference with return shapes: [MCPIZE_DOCS.md](MCPIZE_DOCS.md).
 ```
 The response's `cost.actual_cost_usd` prices the tokens the provider reported,
 with the cache-read rate applied to `cached_input_tokens`. `cost.savings` compares
-the provider that answered (after any failover) with the most expensive eligible
-provider (`savings.vs_provider_id`), both priced at the actual token counts.
+the provider that answered (after any failover) with the most expensive other
+eligible provider (`savings.vs_provider_id`, `savings.vs_model_id`), each provider
+represented by its cheapest model in the tier and all priced at the actual token
+counts; `null` when no other provider is eligible.
 `cost.estimated_savings` is the pre-flight figure for the routed winner.
 
 ### The pricing server
@@ -185,7 +192,7 @@ provenance. It does no routing and needs no keys. Its 5 tools:
 
 | Tool | Parameters |
 |------|------------|
-| `pricing_get` | **`provider`**, **`tier`** |
+| `pricing_get` | **`provider`**, **`tier`**, `model_id` [null = the tier's model, or all of them] |
 | `pricing_list` | `tier` [null = all] |
 | `pricing_drift` | `provider` [null = all] |
 | `pricing_history` | `provider` [null], `model_id` [null], `field` [input_price_per_1m], `limit` [200], `trajectory_only` [false] |
@@ -194,8 +201,10 @@ provenance. It does no routing and needs no keys. Its 5 tools:
 ## Routing logic
 
 Priority order:
-1. **Price** — always the primary signal; providers sorted cheapest-first. Exact
-   cost ties break on latency, then `provider_id`, independent of `prices.json` order
+1. **Price** — always the primary signal; every provider's model in the tier is
+   sorted cheapest-first (a provider may list several models in a tier). Exact
+   cost ties break on latency, then `provider_id`, then `model_id`, independent of
+   `prices.json` order
 2. **Availability** — providers without an API key are excluded
 3. **Latency** — when `latency_sensitive=True`, providers above `LATENCY_THRESHOLD_MS`
    (default 300ms) are excluded; mainly affects DeepSeek and Qwen from LATAM
@@ -208,10 +217,12 @@ Health is scored on the server's global history, shared across every user,
    one session alone cannot mark a provider unhealthy over HTTP. A local stdio
    server has one user, so there one session is enough (`HEALTH_MIN_SESSIONS`
    defaults to 1 over stdio, 2 over HTTP; an explicit value wins).
-6. **Failover** — on a transient error (429/5xx/timeout), or when a provider says
-   the model is retired or unavailable (404, or a 400 such as Groq's
-   `model_decommissioned`), the next provider in that order is tried, up to
-   `max_failover`. A retired model shows as `"outcome": "model_unavailable"` in
+6. **Failover** — on a transient error (429/5xx/timeout/connection error) the
+   next provider in that order is tried, skipping the failed provider's other
+   models; when a provider says the model is retired or unavailable (404, or a
+   400 such as Groq's `model_decommissioned`), the next (provider, model) entry
+   is tried, which can be the same provider's next model. Either way up to
+   `max_failover` further attempts. A retired model shows as `"outcome": "model_unavailable"` in
    `routing.attempts` with a `routing.warnings` entry asking the operator to update
    `prices.json`; it does not count against health. Bad keys and other bad requests
    still stop.
@@ -220,7 +231,7 @@ A tier is a price bucket of comparable models, not a guarantee they are equal.
 With every key supplied, no constraints and no cache, routing on the shipped table
 picks Groq openai/gpt-oss-20b (fast), Groq openai/gpt-oss-120b (balanced) and Groq
 openai/gpt-oss-120b (powerful) at 1,000 input / 500 output tokens.
-`tier_balanced` is an exact cost tie with DeepSeek deepseek-flash (both 0.15/0.60). Exact cost ties break on latency (lower first), then `provider_id`, never on the order of `prices.json`, so Groq (us, ~180ms) wins over DeepSeek (cn, ~390ms).
+`tier_balanced` is an exact cost tie with DeepSeek deepseek-flash (both 0.15/0.60). Exact cost ties break on latency (lower first), then `provider_id`, then `model_id`, never on the order of `prices.json`, so Groq (us, ~180ms) wins over DeepSeek (cn, ~390ms).
 
 Budgets (`arbitrage_set_budget`) are alerts at 80% and 100%; they never block a
 request.

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from pricing_table import tier_models
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -40,8 +42,9 @@ def test_check_mode_passes_on_repo(gen):
 def test_every_model_in_prices_json_is_listed(gen, table):
     block = gen.render(table)
     for p in table["providers"].values():
-        for m in p["models"].values():
-            assert f"| {m['model_id']} |" in block
+        for entry in p["models"].values():
+            for m in tier_models(entry):   # SC3b: some tiers list several models
+                assert f"| {m['model_id']} |" in block
 
 
 def test_a_price_change_is_detected(gen, table):
