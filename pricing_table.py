@@ -109,7 +109,19 @@ def _validate_refresh_ids(pid: str, prov: dict) -> None:
     """refresh.ids maps a tier to one OpenRouter id (a string) or, per model, a
     {model_id: openrouter_id} object. A string is only allowed for a tier with a
     single model: for several it would be ambiguous."""
-    ids = (prov.get("refresh") or {}).get("ids")
+    refresh_cfg = prov.get("refresh") or {}
+    if refresh_cfg.get("strategy") == "json_api":
+        # The json_api map gives one set of JSON paths per tier, i.e. one model:
+        # on a tier of several it would be ambiguous, and the drift check could
+        # not check it.
+        for tier in (refresh_cfg.get("map") or {}):
+            n = len(tier_models(prov["models"][tier])) if tier in prov["models"] else 0
+            if n > 1:
+                raise PriceTableError(
+                    f"Provider '{pid}' refresh json_api map names tier '{tier}', which "
+                    f"lists {n} models; the json_api map is per tier and checks one model. "
+                    f"Use the openrouter strategy with per-model ids, or list one model.")
+    ids = refresh_cfg.get("ids")
     if ids is None:
         return
     if not isinstance(ids, dict):

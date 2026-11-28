@@ -39,7 +39,7 @@ class RoutingDecision:
     winner: Optional[CostEstimate]
     all_estimates: list[CostEstimate]
     excluded: list[dict]          # providers that were filtered out and why
-    savings: Optional[dict]       # vs. most expensive configured alternative
+    savings: Optional[dict]       # vs. the most expensive other eligible provider
     tier: str
     latency_sensitive: bool
     deprioritized: list = None    # provider_ids sunk to the back for poor health (S8)
@@ -104,7 +104,7 @@ def route(
     all_estimates = estimate_all_providers(providers, tier, input_tokens, output_tokens, user_keys, cached_input_tokens)
 
     pool: list[CostEstimate] = []
-    excluded: list[dict] = []
+    excluded_raw: list[tuple[CostEstimate, str]] = []
 
     for est in all_estimates:
         reason = _exclusion_reason(
@@ -114,10 +114,10 @@ def route(
             allowed_regions=allowed_regions,
         )
         if reason:
-            excluded.append({"provider_id": est.provider_id, "model_id": est.model_id,
-                             "reason": reason})
+            excluded_raw.append((est, reason))
         else:
             pool.append(est)
+    excluded = _excluded_rows(excluded_raw)
 
     if not pool:
         return RoutingDecision(
@@ -151,10 +151,15 @@ def route(
 
     winner = pool[0]
 
-    # Savings computed over the full eligible pool (unchanged semantics).
+    # Savings vs. the most expensive eligible OTHER provider, each represented by
+    # its cheapest eligible model in the tier (what switching to it would cost).
+    # The winner's own pricier models are not a baseline; with no other eligible
+    # provider there is nothing to compare against. On a one-model-per-provider
+    # pool this is exactly the pre-SC3a "most expensive in the pool".
     savings = None
-    if len(pool) > 1:
-        most_expensive = max(pool, key=lambda e: e.total_cost_usd)
+    others = cheapest_per_provider(e for e in pool if e.provider_id != winner.provider_id)
+    if others:
+        most_expensive = max(others, key=lambda e: e.total_cost_usd)
         if most_expensive.total_cost_usd > winner.total_cost_usd:
             savings = compute_savings(winner, most_expensive)
 
@@ -174,6 +179,37 @@ def route(
     decision.ranked_entries = [{"provider_id": e.provider_id, "model_id": e.model_id}
                                for e in pool]
     return decision
+
+
+def cheapest_per_provider(estimates) -> list[CostEstimate]:
+    """One estimate per provider, its cheapest (the first listed on an exact tie),
+    in the order each provider first appears."""
+    best: dict[str, CostEstimate] = {}
+    for e in estimates:
+        cur = best.get(e.provider_id)
+        if cur is None or e.total_cost_usd < cur.total_cost_usd:
+            best[e.provider_id] = e
+    return list(best.values())
+
+
+def _excluded_rows(rows: list[tuple[CostEstimate, str]]) -> list[dict]:
+    """Exclusion rows, one per (provider, reason) in first-seen order. Every
+    reason _exclusion_reason gives is provider-level (key, caller exclusion,
+    region, latency), so a provider listing several models in the tier gets one
+    row: `model_id` is its first (cheapest) model, as for a one-model tier, and
+    `model_ids` lists them all in ranked order. A one-model tier's row is
+    unchanged: no `model_ids`."""
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for est, reason in rows:
+        grouped.setdefault((est.provider_id, reason), []).append(est.model_id)
+    out = []
+    for (pid, reason), mids in grouped.items():
+        row = {"provider_id": pid, "model_id": mids[0]}
+        if len(mids) > 1:
+            row["model_ids"] = mids
+        row["reason"] = reason
+        out.append(row)
+    return out
 
 
 def _unique(items) -> list:

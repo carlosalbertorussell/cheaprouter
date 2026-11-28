@@ -136,7 +136,7 @@ class RouteCompletionInput(BaseModel):
     stream: bool = Field(False, description="Consume the provider's streaming endpoint (S5). Lowers time-to-first-token and reports it; the full text is still returned as one result at the end. Failover applies only before the first streamed token — a mid-stream error is terminal. Only Anthropic and OpenAI-compatible providers can stream; others fall back to a normal call.")
     session: Optional[str] = Field(None, description="Opaque session token to attribute spend to you. Reused across requests to track your own cumulative spend; never mapped to your identity.")
     health_aware: bool = Field(True, description="When True (default), providers that have been failing recently are deprioritized — moved behind all healthy providers whatever their price, but never excluded. Health is scored on the server's global history, shared across users, counting only provider-side failures (429/5xx/timeouts/connection errors, never bad keys or bad requests), capping how much any one session contributes, and requiring failures from at least two sessions by default. Set False for pure cheapest-first routing.")
-    max_failover: int = Field(2, description="On a transient error (429/5xx/timeout) or when a provider reports the model retired or unavailable, how many additional candidates to try, in ranked order, before giving up. A candidate is one provider's model: a provider listing several models in the tier is tried once per model, so a retired model can fall back to the same provider's next model. 0 disables failover. Other non-transient errors (bad key, bad request) never fail over.", ge=0, le=7)
+    max_failover: int = Field(2, description="On a transient error (429/5xx/timeout/connection error) or when a provider reports the model retired or unavailable, how many additional attempts to make, in ranked order, before giving up. A candidate is one provider's model: a provider listing several models in the tier can be tried once per model, so a retired model can fall back to the same provider's next model. A transient error skips the rest of that provider's models and goes to the next provider. 0 disables failover. Other non-transient errors (bad key, bad request) never fail over.", ge=0, le=7)
 
     @field_validator("tier")
     @classmethod
@@ -254,19 +254,32 @@ def _actual_savings(pool: list[dict], used: CostEstimate, tier: str, input_token
     Savings of the (provider, model) that actually answered, at the actual
     token counts.
 
-    Baseline: the most expensive entry in the eligible (keyed, not excluded)
-    pool — `pool` is decision.ranked_entries, one {provider_id, model_id} per
-    candidate model — every member priced at the same actual token counts and
-    cache split. None when the pool has a single entry (nothing to compare
-    against). Never negative: the used entry is itself in the pool.
+    Baseline: the most expensive OTHER eligible (keyed, not excluded) provider,
+    each represented by its cheapest model in the pool (what switching to it
+    would cost) — `pool` is decision.ranked_entries, one {provider_id, model_id}
+    per candidate model — all priced at the same actual token counts and cache
+    split. The used provider's other models are never a baseline. None when no
+    other provider is eligible. Never negative: the used entry is itself a
+    candidate. On a one-model-per-provider pool this is the pre-SC3a figure.
     """
-    if len(pool) < 2:
+    key = (used.provider_id, used.model_id)
+    ordered: list[CostEstimate] = []   # used + one per other provider, in pool order
+    slot: dict[str, int] = {}          # other provider -> its index in `ordered`
+    for e in pool:
+        pid = e["provider_id"]
+        if (pid, e["model_id"]) == key:
+            ordered.append(used)
+        elif pid != used.provider_id:
+            est = _price_at(pid, e["model_id"], tier, input_tokens, output_tokens,
+                            cached_input_tokens)
+            if pid not in slot:
+                slot[pid] = len(ordered)
+                ordered.append(est)
+            elif est.total_cost_usd < ordered[slot[pid]].total_cost_usd:
+                ordered[slot[pid]] = est   # the provider's cheapest model represents it
+    if not slot:
         return None
-    priced = [used if (e["provider_id"], e["model_id"]) == (used.provider_id, used.model_id)
-              else _price_at(e["provider_id"], e["model_id"], tier, input_tokens,
-                             output_tokens, cached_input_tokens)
-              for e in pool]
-    baseline = max(priced, key=lambda e: e.total_cost_usd)
+    baseline = max(ordered, key=lambda e: e.total_cost_usd)
     savings = compute_savings(used, baseline)
     savings["vs_provider_id"] = baseline.provider_id
     return savings
@@ -451,8 +464,10 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
     Returns:
         str: JSON with completion text, routing metadata, actual token usage,
              actual cost (cache-aware), and savings of the provider that answered
-             vs. the most expensive eligible provider, priced at the actual token
-             counts (`savings.vs_provider_id` names it). `estimated_savings` is the
+             vs. the most expensive other eligible provider (each represented by
+             its cheapest model in the tier), priced at the actual token counts
+             (`savings.vs_provider_id` names it; null when no other provider is
+             eligible). `estimated_savings` is the
              pre-flight figure for the routed winner. `routing.model_id` is
              the prices.json model that answered (`routing.model` is the ID
              the provider reported). `routing.attempts` lists each
@@ -491,10 +506,13 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
     # Failover loop (S2): walk the ranked (provider, model) entries in order
     # (SC3a: a provider listing several models in the tier has one entry per
     # model, so a retired model falls through to the next-cheapest entry, which
-    # may be the same provider's next model). On a transient error
-    # (429/5xx/timeout) move to the next entry. On a model-unavailable error
-    # (the provider retired or never had the prices.json model, ST6) also move on:
-    # the next entry serves a different model. On any other non-transient
+    # may be the same provider's next model). A transient error
+    # (429/5xx/timeout/connection error) is a provider-level failure: skip that
+    # provider's remaining entries and move to the next provider's, so one
+    # provider's outage cannot use up the whole max_failover budget. On a
+    # model-unavailable error (the provider retired or never had the prices.json
+    # model, ST6) move to the next entry, which may be the same provider's next
+    # model: the provider itself is up. On any other non-transient
     # error (bad key/request) stop immediately since it would fail identically
     # everywhere. Every failed attempt is logged as a failure with its transient
     # flag; only transient (provider-side) failures count against S8 health
@@ -504,8 +522,10 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
     # hide the configuration problem that routing.warnings reports.
     ranked = decision.ranked_entries or [{"provider_id": decision.winner.provider_id,
                                           "model_id": decision.winner.model_id}]
+    # max_failover counts attempts actually made; entries skipped because their
+    # provider already failed transiently cost nothing.
     max_attempts = 1 + max(0, params.max_failover)
-    sequence = ranked[:max_attempts]
+    down: set[str] = set()      # providers that failed transiently in this request
 
     completion = None
     used = None                 # CostEstimate of the provider that succeeded
@@ -513,8 +533,12 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
     warnings: list[str] = []    # operator-facing notes, e.g. a retired model (ST6)
     stream_ttft_ms = None       # time-to-first-token, set on a successful stream
 
-    for entry in sequence:
+    for entry in ranked:
+        if len(attempts) >= max_attempts:
+            break
         pid = entry["provider_id"]
+        if pid in down:
+            continue
         est = next((e for e in decision.all_estimates
                     if (e.provider_id, e.model_id) == (pid, entry["model_id"])), None)
         if est is None:
@@ -608,7 +632,9 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
             if mid_stream:
                 # Tokens already streamed — failover is unsafe. Terminal.
                 break
-            if not transient and not unavailable:
+            if transient:
+                down.add(pid)   # provider-level: skip its other models (SC3a)
+            elif not unavailable:
                 break   # bad key/request → no point trying other entries
 
     if completion is None:
@@ -664,8 +690,8 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
             "actual_output_tokens": completion.output_tokens_used,
             "actual_cost_usd": actual.total_cost_usd,
             "actual_cached_input_tokens": actual.cached_input_tokens,
-            # Savings of the provider that answered vs. the most expensive
-            # eligible provider, all priced at the actual token counts.
+            # Savings of the provider that answered vs. the most expensive other
+            # eligible provider (its cheapest model), all at the actual token counts.
             "savings": actual_savings,
             "estimated_savings": decision.savings,
         },

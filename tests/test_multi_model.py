@@ -253,7 +253,11 @@ def test_decision_dict_has_entries_and_keeps_shapes():
     assert d["winner"]["model_id"] == "alpha-nano"
     empty = route(registry(), "tier_fast", 1000, 500, user_keys={}, health_aware=False).to_dict()
     assert empty["ranked_entries"] == [] and empty["ranked_pool"] == []
-    assert len(empty["excluded"]) == 4 and all("model_id" in x for x in empty["excluded"])
+    # one row per provider (reasons are provider-level); a tier of several models
+    # also lists them all
+    assert [x["provider_id"] for x in empty["excluded"]] == ["alpha", "beta", "gamma"]
+    assert all("model_id" in x for x in empty["excluded"])
+    assert empty["excluded"][0]["model_ids"] == ["alpha-nano", "alpha-mini"]
 
 
 # ─── single object vs list of one ─────────────────────────────────────────────
@@ -400,10 +404,12 @@ def test_bad_key_still_stops(env, mock_http, code):
     assert "warnings" not in out["routing"]
 
 
-def test_transient_error_walks_entries_in_ranked_order(env, mock_http):
+def test_transient_error_moves_to_the_next_provider(env, mock_http):
+    # A 503 is provider-level: alpha-mini is skipped, beta is tried next.
     http = mock_http(_handler({"alpha-nano": lambda m: httpx.Response(503)}))
     out = _route(env.server)
-    assert out["routing"]["model_id"] == "alpha-mini"
+    assert _sent(http) == [("api.alpha.test", "alpha-nano"), ("api.beta.test", "beta-fast")]
+    assert out["routing"]["model_id"] == "beta-fast"
     assert out["routing"]["attempts"][0]["outcome"] == "transient_error"
 
 
@@ -445,7 +451,10 @@ def test_estimate_cost_lists_every_model(env):
     assert out["ranked_entries"] == [{"provider_id": "alpha", "model_id": "alpha-nano"},
                                      {"provider_id": "alpha", "model_id": "alpha-mini"}]
     assert out["ranked_pool"] == ["alpha"]
-    assert out["savings"]["vs_model_id"] == "alpha-mini"
+    assert out["savings"] is None       # no other provider eligible: nothing to compare
+    assert out["excluded"] == [
+        {"provider_id": "beta", "model_id": "beta-fast", "reason": "no API key provided for this provider"},
+        {"provider_id": "gamma", "model_id": "gamma-small", "reason": "no API key provided for this provider"}]
 
 
 def test_get_pricing_lists_every_model(env):
@@ -648,6 +657,8 @@ def test_json_api_strategy_skips_multi_model_tiers(monkeypatch):
     alpha = refresh.check_drift(t)["providers"][0]
     assert alpha["changes"] == [{"tier": "tier_powerful", "model_id": "alpha-max",
                                  "field": "input_price_per_1m", "old": 3.0, "new": 4.0}]
+    # the skipped tier is named as not checked (validation rejects this map)
+    assert alpha["status"] == "drift" and "['tier_fast'] not checked" in alpha["detail"]
 
 
 # ─── price history ────────────────────────────────────────────────────────────
@@ -744,3 +755,308 @@ def test_record_diff_new_tier_records_every_model_as_new():
     out = ph.record_diff(old, new, provenance_tier="verified", backend=_Mem())
     assert {(e["model_id"], e["old"]) for e in out} == {("alpha-mini", None), ("alpha-nano", None)}
     assert len(out) == 5      # mini in/out, nano in/out/cache
+
+
+# ─── SC3a review fixes ────────────────────────────────────────────────────────
+#
+# A second synthetic table for failover and savings. alpha lists three fast
+# models, priced in REVERSE of their listed order (a3 < a2 < a1); beta lists two,
+# both pricier than any alpha model except a1 when it is made expensive below.
+
+def failover_table() -> dict:
+    t = synthetic_table()
+    t["providers"] = {
+        "alpha": _prov("Alpha", "us", "api.alpha.test", {
+            "tier_fast": [_m("a1", 0.03, 0.04), _m("a2", 0.02, 0.03), _m("a3", 0.01, 0.02)],
+            "tier_balanced": _m("ab", 1.0, 2.0), "tier_powerful": _m("ap", 3.0, 9.0),
+        }),
+        "beta": _prov("Beta", "us", "api.beta.test", {
+            "tier_fast": [_m("b1", 0.5, 1.0), _m("b2", 0.9, 1.8)],
+            "tier_balanced": _m("bb", 2.0, 3.0), "tier_powerful": _m("bp", 4.0, 10.0),
+        }),
+    }
+    return t
+
+
+AB = {"alpha": FAKE, "beta": FAKE}
+
+
+@pytest.fixture
+def fenv(env):
+    env.use(failover_table())
+    return env
+
+
+def _calls(http):
+    return [m for _, m in _sent(http)]
+
+
+def _outcomes(out):
+    att = out["routing"]["attempts"] if "routing" in out and "attempts" in out["routing"] \
+        else out["attempts"]
+    return [(a["provider_id"], a["model_id"], a["outcome"]) for a in att]
+
+
+def _all(code):
+    return lambda m: httpx.Response(code)
+
+
+ALPHA_503 = {m: _all(503) for m in ("a1", "a2", "a3")}
+
+
+def test_failover_table_ranks_as_documented():
+    reg = registry(failover_table())
+    d = route(reg, "tier_fast", 1000, 500, user_keys=AB, health_aware=False)
+    assert entries(d) == [("alpha", "a3"), ("alpha", "a2"), ("alpha", "a1"),
+                          ("beta", "b1"), ("beta", "b2")]
+
+
+def test_transient_error_skips_the_rest_of_that_provider(fenv, mock_http):
+    http = mock_http(_handler(ALPHA_503))
+    out = _route(fenv.server, api_keys=AB)
+    assert _calls(http) == ["a3", "b1"]                     # beta is tried second
+    assert _outcomes(out) == [("alpha", "a3", "transient_error"), ("beta", "b1", "success")]
+    assert out["routing"]["model_id"] == "b1"
+
+
+@pytest.mark.parametrize("exc", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow")])
+def test_connection_errors_and_timeouts_are_provider_level(fenv, mock_http, exc):
+    def handle(req):
+        model = json.loads(req.content)["model"]
+        if model.startswith("a"):
+            raise exc
+        return _ok(model)
+    http = mock_http(handle)
+    out = _route(fenv.server, api_keys=AB)
+    assert _calls(http) == ["a3", "b1"]
+    assert out["routing"]["model_id"] == "b1"
+
+
+def test_429_skips_the_rest_of_that_provider(fenv, mock_http):
+    http = mock_http(_handler({"a3": _all(429)}))
+    out = _route(fenv.server, api_keys=AB)
+    assert _calls(http) == ["a3", "b1"]
+    assert out["routing"]["model_id"] == "b1"
+
+
+def test_model_unavailable_still_tries_the_same_providers_next_model(fenv, mock_http):
+    http = mock_http(_handler({"a3": lambda m: httpx.Response(404, json=NOT_FOUND)}))
+    out = _route(fenv.server, api_keys=AB)
+    assert _calls(http) == ["a3", "a2"]                     # a2 is next in cost
+    assert _outcomes(out) == [("alpha", "a3", "model_unavailable"), ("alpha", "a2", "success")]
+
+
+def test_bad_key_still_stops_everything(fenv, mock_http):
+    http = mock_http(_handler({"a3": _all(401)}))
+    out = _route(fenv.server, api_keys=AB)
+    assert out["error"] == "All attempted providers failed."
+    assert _calls(http) == ["a3"]
+    assert _outcomes(out) == [("alpha", "a3", "error")]
+
+
+def test_mixed_sequence_unavailable_then_transient_then_next_provider(fenv, mock_http):
+    # a3 retired (try a2), a2 503 (skip a1), b1 503 (skip b2), nothing left.
+    plan = {"a3": lambda m: httpx.Response(404, json=NOT_FOUND), "a2": _all(503),
+            "b1": _all(503)}
+    http = mock_http(_handler(plan))
+    out = _route(fenv.server, api_keys=AB, max_failover=7)
+    assert _calls(http) == ["a3", "a2", "b1"]
+    assert _outcomes(out) == [("alpha", "a3", "model_unavailable"),
+                              ("alpha", "a2", "transient_error"),
+                              ("beta", "b1", "transient_error")]
+    assert out["error"] == "All attempted providers failed."
+    assert out["routing"]["warnings"] == ["alpha model a3 reported unavailable; update prices.json"]
+
+
+@pytest.mark.parametrize("max_failover, calls", [(0, ["a3"]), (1, ["a3", "b1"]),
+                                                 (2, ["a3", "b1"])])
+def test_max_failover_counts_attempts_made_not_entries_skipped(fenv, mock_http, max_failover,
+                                                               calls):
+    http = mock_http(_handler({**ALPHA_503, "b1": _all(503)}))
+    out = _route(fenv.server, api_keys=AB, max_failover=max_failover)
+    assert _calls(http) == calls
+    assert len(out["attempts"]) == len(calls)
+
+
+def test_max_failover_budget_spans_unavailable_and_transient(fenv, mock_http):
+    plan = {"a3": lambda m: httpx.Response(404, json=NOT_FOUND), "a2": _all(503)}
+    http = mock_http(_handler(plan))
+    out = _route(fenv.server, api_keys=AB, max_failover=1)
+    assert _calls(http) == ["a3", "a2"]                     # budget spent; b1 not reached
+    assert out["error"] == "All attempted providers failed."
+
+
+def test_transient_failover_logs_and_health_attribution(fenv, mock_http):
+    import health
+    mock_http(_handler(ALPHA_503))
+    for s in ("s1", "s2", "s3"):
+        out = _route(fenv.server, api_keys=AB, session=s)
+        assert out["routing"]["model_id"] == "b1"
+    lines = [json.loads(x) for x in fenv.history.read_text().splitlines()]
+    fails = [x for x in lines if x.get("success") is False]
+    oks = [x for x in lines if x.get("success") is True]
+    # one alpha failure per request (not one per alpha model), all transient
+    assert len(fails) == 3 and len(oks) == 3
+    assert all(x["provider_id"] == "alpha" and x["transient"] is True for x in fails)
+    assert all(x["provider_id"] == "beta" for x in oks)
+    snap = health.provider_health()
+    assert snap["alpha"]["samples"] == 3 and snap["beta"]["samples"] == 3
+
+
+def test_streaming_transient_skips_the_rest_of_that_provider(fenv, mock_http):
+    def handle(req):
+        model = json.loads(req.content)["model"]
+        if model.startswith("a"):
+            return httpx.Response(503)
+        lines = [f'data: {{"model":"{model}","choices":[{{"delta":{{"content":"ok"}}}}]}}',
+                 'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1}}',
+                 "data: [DONE]"]
+        return httpx.Response(200, content=("\n".join(lines) + "\n").encode())
+    http = mock_http(handle)
+    out = _route(fenv.server, api_keys=AB, stream=True)
+    assert out["response"] == "ok"
+    assert _calls(http) == ["a3", "b1"]
+    assert _outcomes(out) == [("alpha", "a3", "transient_error"), ("beta", "b1", "success")]
+    assert out["routing"]["streamed"] is True
+
+
+# Savings: the baseline is another provider, represented by its cheapest model.
+
+def test_estimated_savings_null_with_one_provider_of_several_models():
+    d = route(registry(failover_table()), "tier_fast", 1000, 500, user_keys={"alpha": FAKE},
+              health_aware=False)
+    assert len(d.ranked_entries) == 3
+    assert d.savings is None
+
+
+def test_estimated_savings_baseline_is_the_other_providers_cheapest_model():
+    t = failover_table()
+    t["providers"]["alpha"]["models"]["tier_fast"][0].update(input_price_per_1m=5.0,
+                                                             output_price_per_1m=9.0)
+    d = route(registry(t), "tier_fast", 1000, 500, user_keys=AB, health_aware=False)
+    assert entries(d)[-1] == ("alpha", "a1")                # the priciest entry is alpha's own
+    assert (d.winner.provider_id, d.winner.model_id) == ("alpha", "a3")
+    b1 = 1000 * 0.5e-6 + 500 * 1.0e-6
+    a3 = 1000 * 0.01e-6 + 500 * 0.02e-6
+    assert d.savings["vs_provider"] == "Beta" and d.savings["vs_model_id"] == "b1"
+    assert d.savings["vs_cost_usd"] == pytest.approx(b1)
+    assert d.savings["saved_usd"] == pytest.approx(b1 - a3)
+
+
+def test_estimated_savings_with_three_providers_takes_the_priciest_representative():
+    t = failover_table()
+    t["providers"]["gamma"] = _prov("Gamma", "us", "api.gamma.test", {
+        "tier_fast": [_m("g1", 0.7, 1.2), _m("g2", 0.1, 0.1)],
+        "tier_balanced": _m("gb", 1, 1), "tier_powerful": _m("gp", 1, 1)})
+    d = route(registry(t), "tier_fast", 1000, 500, user_keys={**AB, "gamma": FAKE},
+              health_aware=False)
+    # beta's cheapest (b1) beats gamma's cheapest (g2) as the most expensive switch
+    assert d.savings["vs_model_id"] == "b1"
+
+
+def test_tools_report_null_savings_for_a_single_keyed_provider(fenv, mock_http):
+    est = json.loads(asyncio.run(fenv.server.arbitrage_estimate_cost(
+        fenv.server.EstimateCostInput(tier="tier_fast", input_tokens=1000, output_tokens=500,
+                                      api_keys={"alpha": FAKE}))))
+    assert est["savings"] is None
+    mock_http(_handler({}))
+    out = _route(fenv.server, api_keys={"alpha": FAKE})
+    assert out["cost"]["savings"] is None and out["cost"]["estimated_savings"] is None
+    # also after an in-provider failover to a pricier model
+    mock_http(_handler({"a3": lambda m: httpx.Response(404, json=NOT_FOUND)}))
+    out = _route(fenv.server, api_keys={"alpha": FAKE})
+    assert out["routing"]["model_id"] == "a2" and out["cost"]["savings"] is None
+
+
+def test_actual_savings_baseline_is_the_other_providers_cheapest_model(fenv, mock_http):
+    mock_http(_handler({}))
+    out = _route(fenv.server, api_keys=AB)
+    s = out["cost"]["savings"]
+    assert (s["vs_provider_id"], s["vs_model_id"]) == ("beta", "b1")
+    # 3 in, 1 out (the mock usage) at b1 and a3 rates
+    b1, a3 = 3 * 0.5e-6 + 1 * 1.0e-6, 3 * 0.01e-6 + 1 * 0.02e-6
+    assert s["vs_cost_usd"] == pytest.approx(b1)
+    assert s["saved_usd"] == pytest.approx(b1 - a3, abs=1e-12)
+    assert out["cost"]["estimated_savings"]["vs_model_id"] == "b1"
+
+
+def test_actual_savings_after_failover_to_the_other_provider(fenv, mock_http):
+    # alpha down, b1 answers: alpha's cheapest (a3) is cheaper than b1, so the
+    # baseline is b1 itself (savings 0, never negative), as before SC3a.
+    mock_http(_handler(ALPHA_503))
+    out = _route(fenv.server, api_keys=AB)
+    s = out["cost"]["savings"]
+    assert out["routing"]["model_id"] == "b1"
+    assert (s["vs_provider_id"], s["vs_model_id"], s["saved_usd"]) == ("beta", "b1", 0.0)
+
+
+# excluded: one row per provider for provider-level reasons.
+
+def test_excluded_has_one_row_per_provider_with_its_model_ids():
+    d = route(registry(failover_table()), "tier_fast", 1000, 500, user_keys={"alpha": FAKE},
+              health_aware=False)
+    assert d.excluded == [{"provider_id": "beta", "model_id": "b1", "model_ids": ["b1", "b2"],
+                           "reason": "no API key provided for this provider"}]
+
+
+@pytest.mark.parametrize("kw, reason", [
+    (dict(excluded_providers=["alpha"]), "explicitly excluded by caller"),
+    (dict(allowed_regions=["eu"]), "not in allowed_regions"),
+    (dict(latency_sensitive=True), "exceeds threshold"),
+])
+def test_excluded_groups_every_provider_level_reason(kw, reason, monkeypatch):
+    import router
+    monkeypatch.setattr(router, "LATENCY_THRESHOLD_MS", 100)
+    d = route(registry(failover_table()), "tier_fast", 1000, 500, user_keys=AB,
+              health_aware=False, **kw)
+    rows = [x for x in d.excluded if reason in x["reason"]]
+    assert rows and len({x["provider_id"] for x in rows}) == len(rows)
+    alpha = next(x for x in rows if x["provider_id"] == "alpha")
+    assert alpha["model_ids"] == ["a3", "a2", "a1"] and alpha["model_id"] == "a3"
+
+
+def test_excluded_blocked_region_is_one_row(monkeypatch):
+    import router
+    monkeypatch.setattr(router, "GLOBALLY_BLOCKED_REGIONS", {"us"})
+    d = route(registry(failover_table()), "tier_fast", 1000, 500, user_keys=AB,
+              health_aware=False)
+    assert [(x["provider_id"], x.get("model_ids")) for x in d.excluded] == [
+        ("alpha", ["a3", "a2", "a1"]), ("beta", ["b1", "b2"])]
+
+
+def test_excluded_rows_for_one_model_tiers_are_unchanged():
+    d = route(registry(failover_table()), "tier_balanced", 1000, 500, user_keys={},
+              health_aware=False)
+    assert json.dumps(d.excluded) == json.dumps([
+        {"provider_id": "alpha", "model_id": "ab", "reason": "no API key provided for this provider"},
+        {"provider_id": "beta", "model_id": "bb", "reason": "no API key provided for this provider"},
+    ])
+
+
+# json_api refresh on a tier of several models.
+
+def test_json_api_map_on_a_multi_model_tier_is_rejected():
+    t = synthetic_table()
+    t["providers"]["alpha"]["refresh"] = {"strategy": "json_api", "url": "https://x.test/p",
+                                          "map": {"tier_fast": {"input_price_per_1m": ["a"]}}}
+    with pytest.raises(pt.PriceTableError, match=r"json_api map names tier 'tier_fast'.*2 models"):
+        pt.validate_providers(t["providers"])
+    with pytest.raises(pt.PriceTableError, match="json_api map"):
+        providers._build_providers(t)
+    # a list of one is unambiguous and stays legal, like a string refresh id
+    t["providers"]["alpha"]["refresh"]["map"] = {"tier_powerful": {"input_price_per_1m": ["a"]}}
+    pt.validate_providers(t["providers"])
+
+
+def test_json_api_unvalidated_multi_model_tier_is_reported_not_checked(monkeypatch):
+    t = synthetic_table()
+    t["providers"]["alpha"]["refresh"] = {"strategy": "json_api", "url": "https://x.test/p",
+                                          "map": {"tier_fast": {"input_price_per_1m": ["a"]}}}
+    t["providers"]["beta"]["refresh"] = {"strategy": "manual"}
+    monkeypatch.setattr(refresh, "_fetch_json", lambda url: {"a": 0.08})
+    rep = refresh.check_drift(t)
+    alpha = rep["providers"][0]
+    assert alpha["status"] != "match"
+    assert alpha["status"] == "manual"
+    assert "tier_fast" in alpha["detail"] and "not checked" in alpha["detail"]
+    assert rep["summary"]["matches"] == 0

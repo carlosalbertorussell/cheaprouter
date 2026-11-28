@@ -245,9 +245,14 @@ def check_drift(table: Optional[dict] = None) -> dict:
                 continue
 
             changes = []
+            unchecked = []   # mapped tiers of several models (rejected at load, SC3a)
             for tier, model, n in _each_model(prov):
                 if n > 1:
-                    continue   # the json_api map is per tier: one model only
+                    # The json_api map is per tier: one model only. Never let
+                    # such a tier pass as a match.
+                    if tier in price_map and tier not in unchecked:
+                        unchecked.append(tier)
+                    continue
                 tier_map = price_map.get(tier, {})
                 for field_name in ("input_price_per_1m", "output_price_per_1m"):
                     path = tier_map.get(field_name)
@@ -261,10 +266,16 @@ def check_drift(table: Optional[dict] = None) -> dict:
                         changes.append({"tier": tier, "model_id": model.get("model_id"),
                                         "field": field_name,
                                         "old": current, "new": fetched})
+            note = (f"tier(s) {unchecked} not checked: the json_api map is per tier "
+                    f"and the tier lists several models; requires human verification."
+                    if unchecked else "")
             if changes:
                 results.append(ProviderDrift(pid, strategy, "drift",
-                               detail=f"{len(changes)} price(s) differ from the table.",
+                               detail=f"{len(changes)} price(s) differ from the table."
+                                      + (f" {note}" if note else ""),
                                changes=changes))
+            elif unchecked:
+                results.append(ProviderDrift(pid, strategy, "manual", detail=note))
             else:
                 results.append(ProviderDrift(pid, strategy, "match",
                                detail="Fetched prices match the table."))
