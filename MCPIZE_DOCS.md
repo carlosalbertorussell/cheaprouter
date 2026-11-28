@@ -143,8 +143,10 @@ Use this to preview routing decisions before committing.
 ```
 
 **Returns:** JSON routing decision with winner, ranked alternatives (one estimate
-per provider model), excluded providers with reasons, and savings vs. the most
-expensive eligible provider at the estimated token counts. `ranked_pool` lists the
+per provider model), excluded providers with reasons (one row per provider; `model_ids` lists the
+tier's models when it has several), and savings vs. the most expensive other
+eligible provider, each represented by its cheapest model in the tier, at the
+estimated token counts (`null` when no other provider is eligible). `ranked_pool` lists the
 eligible provider IDs once each in routing order; `ranked_entries` is the failover
 sequence, one `{provider_id, model_id}` per candidate model.
 
@@ -169,7 +171,7 @@ core tool — it selects the winner and makes the actual API call on your behalf
 | `allowed_regions` | array | — | `null` | Restrict to these regions |
 | `estimated_output_tokens` | integer | — | 500 | Used for pre-flight cost routing |
 | `health_aware` | boolean | — | `true` | Deprioritize providers with recent provider-side failures (never excludes) |
-| `max_failover` | integer | — | 2 | On a transient error (429/5xx/timeout) or a retired/unavailable model, how many further candidates to try in ranked order (one per provider model, so a retired model can fall back to the same provider's next one). 0 disables. |
+| `max_failover` | integer | — | 2 | On a transient error (429/5xx/timeout) or a retired/unavailable model, how many further attempts to make in ranked order. A transient error moves to the next provider; a retired model can fall back to the same provider's next model. 0 disables. |
 | `cached_input_tokens` | integer | — | 0 | Of the input tokens, how many are expected cache hits. Priced at each model's cache-read rate where `prices.json` has one (Anthropic, Gemini, Groq, Mistral, DeepSeek, Grok, qwen-max), which can change the cheapest choice. |
 | `stream` | boolean | — | `false` | Consume the provider's streaming endpoint. Lowers time-to-first-token (reported as `time_to_first_token_ms`); the full text still returns as one result. Failover applies only before the first token. Anthropic and OpenAI-compatible providers only; Gemini falls back to a normal call. |
 | `session` | string | — | `null` | Opaque token to attribute spend to (see Sessions below). Required for budget alerts |
@@ -200,23 +202,28 @@ selected, model, region), actual token usage, and:
   with the cache-read rate applied to `cached_input_tokens` (capped at the actual
   input tokens).
 - `cost.savings` — the provider that actually answered (after any failover) vs. the
-  **baseline**: the most expensive eligible provider, every provider priced at the
-  actual token counts. `vs_provider_id` names the baseline. `null` when only one
-  provider was eligible; 0 when the baseline itself answered.
+  **baseline**: the most expensive other eligible provider, each represented by
+  its cheapest model in the tier (what switching to it would cost), every
+  provider priced at the actual token counts. The answering provider's own
+  pricier models are never the baseline. `vs_provider_id` and `vs_model_id` name
+  the baseline. `null` when no other provider was eligible; 0 when the answering
+  provider was the most expensive.
 - `cost.estimated_savings` — the pre-flight figure for the routed winner.
 
 These are list-price figures from `prices.json`, not your provider invoice.
 
 **Failover:** if the first-choice provider returns a transient error (rate limit,
 server error, or timeout), cheaprouter automatically retries the next provider in
-ranked order, up to `max_failover` times. Failover walks candidate models, not
-providers: a provider listing several models in the tier has one entry per model.
+ranked order, up to `max_failover` times. A transient error is a provider-level
+failure, so that provider's other models in the tier are skipped and the next
+provider is tried.
 The same happens when a provider says
 the *model* is retired or unavailable (a 404 from the completion endpoint, or a
 400 carrying `model_not_found`, `model_decommissioned`, `not_found_error`,
-`NOT_FOUND` or a "does not exist" / "deprecated" message): the next entry serves a
-different model (the same provider's next model, if that is next cheapest), so it
-is worth trying. Other non-transient errors (bad key,
+`NOT_FOUND` or a "does not exist" / "deprecated" message), except that the next
+candidate model is tried even if it is the same provider's: a provider listing
+several models in the tier has one entry per model, and the next one serves a
+different model, so it is worth trying. Other non-transient errors (bad key,
 malformed request, 422) stop immediately, since they'd fail the same way
 everywhere. The response includes `failed_over` (bool) and an `attempts` list
 showing each provider tried, its model ID and its outcome (`success`,
@@ -467,7 +474,7 @@ Providers are selected using the following priority order:
 3. **Latency** — when `latency_sensitive: true`, providers with latency above 300ms are excluded (primarily affects DeepSeek and Qwen from outside Asia)
 4. **Region** — `allowed_regions` restricts the eligible pool to specific regions; useful for data residency requirements
 5. **Health** — when `health_aware: true` (default), providers whose recent success rate is at or below half are deprioritized: moved behind *all* healthy providers, whatever their price. They are never excluded, so a blip can't strand you and an all-unhealthy pool still returns the cheapest option. Health is scored on global history shared across users, counting only provider-side failures (never a caller's bad key or bad request), capping each session's contribution and needing failures from at least two sessions (one on a local stdio server). `route_completion` reports any `deprioritized_providers` in its response.
-6. **Failover** — if the chosen provider returns a transient error or reports the model retired or unavailable, routing walks down the ranked entries to the next (provider, model) automatically (up to `max_failover`). This uses the same ordering health produces, so failover prefers healthy providers first.
+6. **Failover** — if the chosen provider returns a transient error, routing moves to the next provider in ranked order (skipping that provider's other models); if it reports the model retired or unavailable, routing moves to the next (provider, model) entry, which may be the same provider's next model (up to `max_failover` further attempts). This uses the same ordering health produces, so failover prefers healthy providers first.
 
 **Prompt caching:** pass `cached_input_tokens` to price cache-hit input at each model's cache-read rate. `prices.json` models cache-read rates for Anthropic, OpenAI, Gemini, Groq, Mistral, DeepSeek, Grok and qwen-max, so on cache-heavy requests the cheapest provider can differ from the headline input-price ranking. Only the cache-read rate is modelled, not cache-write surcharges. qwen-flash and qwen-plus bill cached tokens at the full input rate, so they're never wrongly favoured.
 

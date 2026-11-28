@@ -77,7 +77,7 @@ they are equivalent; the router picks the cheapest in the tier you ask for.
 3. **Latency** — when `latency_sensitive=true`, providers above the threshold (default 300ms) are dropped
 4. **Region** — `allowed_regions` / `BLOCKED_REGIONS` constrain the pool
 5. **Health** (S8) — providers failing recently are sunk behind *all* healthy ones, whatever their price; never excluded, so a blip can't strand a caller. Health is scored on the server's global history, shared across users, but counts only provider-side transient failures (never a caller's bad key or bad request), caps each session's contribution, and needs failures from at least two sessions (ST5; one over local stdio, ST6)
-6. **Failover** (S2) — on a transient error, or a model-unavailable error (`client.is_model_unavailable_error`, ST6), the next (provider, model) entry in this order (`ranked_entries`) is tried, up to `max_failover`; that may be the same provider's next model. Health stays per provider (ST5)
+6. **Failover** (S2) — walks this order (`ranked_entries`), up to `max_failover` further attempts. A transient error is provider-level: that provider's remaining entries are skipped. A model-unavailable error (`client.is_model_unavailable_error`, ST6) moves to the next entry, which may be the same provider's next model. Health stays per provider (ST5)
 
 ## BYOK & privacy invariants
 

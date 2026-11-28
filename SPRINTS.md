@@ -29,7 +29,8 @@ routes exactly as before. Part (b), adding models, is SC3b.
   `{model_id: openrouter_id}` object. A string on a tier of several models is
   ambiguous and rejected; an object naming a model the tier doesn't list is
   rejected. An unmapped model is simply not feed-checked, as an unmapped tier
-  wasn't. The json_api strategy (unused) stays per tier and skips list tiers.
+  wasn't. The json_api strategy (unused) stays per tier; a `map` naming a tier of
+  several models is rejected at load (review fix 2).
 - prices.json keeps the single-object form: nothing needs a list yet.
 
 ```json
@@ -54,7 +55,8 @@ entry, which is the same provider's next model whenever that is next in cost
 order, and always is for a caller holding one key. I chose plain cost order over
 "same provider first": jumping to a pricier model of the same provider ahead of a
 cheaper one elsewhere would break cheapest-first, and the other provider's key is
-just as valid. ST6 rules kept: transient and model-unavailable move on, 401/403,
+just as valid (a transient error skips the provider's other models: review fix
+1). ST6 rules kept: transient and model-unavailable move on, 401/403,
 422 and other 400s stop, mid-stream errors are terminal, `max_failover` counts
 entries (its description says so). Health stays per provider (ST5): every model
 of an unhealthy provider sinks, `deprioritized` lists each provider once, and
@@ -106,6 +108,38 @@ counting against health; estimate, get_pricing, provider_status, pricing_get/lis
 observed signal; drift check, proposal byte-for-byte, fingerprint separating two
 models, legacy reports; price history; listing rows and winners. 703 tests pass
 (random order, several runs); coverage 97.1%.
+
+**Review fixes** (four findings, each with a failing synthetic-table test first,
+in `tests/test_multi_model.py`'s "review fixes" section):
+1. *Transient errors spent the failover budget on one provider* (medium): with
+   alpha listing three models and returning 503, `max_failover=2` tried all three
+   and never beta. A transient error (429/5xx/timeout/connection) is now
+   provider-level: the loop skips that provider's remaining entries; a
+   model-unavailable error still tries the same provider's next model; other
+   errors still stop. `max_failover` counts attempts made (skipped entries are
+   free); streaming before the first token follows the same loop. Health now sees
+   one transient failure per provider per request, not one per model.
+2. *json_api drift skipped list tiers silently, reporting `match`* (low): a json_api
+   `map` naming a tier of several models is a `PriceTableError` at load (a list of
+   one stays legal, like a string refresh id); the drift check, defensively,
+   reports such a tier "not checked" (status `manual`, or noted in a `drift`
+   detail), never `match`.
+3. *Savings measured against the same provider's pricier model* (low): with only
+   alpha keyed, savings showed 60% "vs Alpha a3". Both estimated (`router`) and
+   actual (`server._actual_savings`) savings now take the baseline among the
+   **other** eligible providers, each represented by its cheapest eligible model
+   in the tier, and pick the most expensive of those; `null` with no other
+   provider. On a one-model-per-provider pool this is the old computation exactly
+   (same candidates, same order, same tie-break): the snapshot and exact-savings
+   tests pass unchanged.
+4. *`excluded` had one row per model* (low): every reason the router gives (no key,
+   caller exclusion, blocked or filtered region, latency) is provider-level, so
+   rows are now one per (provider, reason), `model_id` the cheapest model, plus
+   `model_ids` (ranked order) when the tier lists several. One-model tiers give
+   byte-identical rows. There are no model-specific reasons today; grouping by
+   (provider, reason) would keep one apart if one is added.
+
+28 new tests; 731 pass (random order, several runs); coverage 97.2%.
 
 **Next — SC3b:** add models across the eight providers with **owner-verified
 prices** (research reports read the provider pages; the owner checks every number

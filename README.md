@@ -173,8 +173,10 @@ Full reference with return shapes: [MCPIZE_DOCS.md](MCPIZE_DOCS.md).
 ```
 The response's `cost.actual_cost_usd` prices the tokens the provider reported,
 with the cache-read rate applied to `cached_input_tokens`. `cost.savings` compares
-the provider that answered (after any failover) with the most expensive eligible
-provider (`savings.vs_provider_id`), both priced at the actual token counts.
+the provider that answered (after any failover) with the most expensive other
+eligible provider (`savings.vs_provider_id`, `savings.vs_model_id`), each provider
+represented by its cheapest model in the tier and all priced at the actual token
+counts; `null` when no other provider is eligible.
 `cost.estimated_savings` is the pre-flight figure for the routed winner.
 
 ### The pricing server
@@ -210,10 +212,12 @@ Health is scored on the server's global history, shared across every user,
    one session alone cannot mark a provider unhealthy over HTTP. A local stdio
    server has one user, so there one session is enough (`HEALTH_MIN_SESSIONS`
    defaults to 1 over stdio, 2 over HTTP; an explicit value wins).
-6. **Failover** — on a transient error (429/5xx/timeout), or when a provider says
-   the model is retired or unavailable (404, or a 400 such as Groq's
-   `model_decommissioned`), the next (provider, model) entry in that order is
-   tried, up to `max_failover`; that can be the same provider's next model. A retired model shows as `"outcome": "model_unavailable"` in
+6. **Failover** — on a transient error (429/5xx/timeout/connection error) the
+   next provider in that order is tried, skipping the failed provider's other
+   models; when a provider says the model is retired or unavailable (404, or a
+   400 such as Groq's `model_decommissioned`), the next (provider, model) entry
+   is tried, which can be the same provider's next model. Either way up to
+   `max_failover` further attempts. A retired model shows as `"outcome": "model_unavailable"` in
    `routing.attempts` with a `routing.warnings` entry asking the operator to update
    `prices.json`; it does not count against health. Bad keys and other bad requests
    still stop.
