@@ -33,9 +33,9 @@ def test_get_pricing_with_keys(route_env):
     assert "## Token pricing — `tier_fast` tier" in out
     assert "2,000 input · 100 output tokens" in out
     assert "| # | Provider |" in out
-    # one table row per provider, ranked 1..8
+    # one table row per model, ranked 1..9 (Gemini lists two fast models, SC3b)
     rows = [l for l in out.splitlines() if l.startswith("| ") and l[2].isdigit()]
-    assert [r.split("|")[1].strip() for r in rows] == [str(i) for i in range(1, 9)]
+    assert [r.split("|")[1].strip() for r in rows] == [str(i) for i in range(1, 10)]
     assert "**No api_keys supplied**" in out       # no keys passed
     assert "**Overall cheapest:**" in out and "**Price spread:**" in out
     assert "Stale prices" not in out
@@ -68,7 +68,7 @@ def test_estimate_cost_no_winner(route_env):
     out = json.loads(_run(s.arbitrage_estimate_cost(s.EstimateCostInput(
         tier="tier_fast", input_tokens=10, output_tokens=10))))
     assert out["error"].startswith("No eligible providers found")
-    assert len(out["excluded"]) == 8
+    assert len(out["excluded"]) == 9   # one per model; Gemini lists two fast models (SC3b)
     assert all(e["reason"] == "no API key provided for this provider" for e in out["excluded"])
     assert out["known_providers"] == s.PROVIDER_IDS
 
@@ -197,20 +197,24 @@ def test_count_tokens_tool_reports_heuristic(route_env, monkeypatch):
 
 
 def _feed_with_openai_drift():
-    from pricing_table import raw_table
+    from pricing_table import openrouter_id, raw_table, tier_models
     t = raw_table()
     feed = []
     for pid, p in t["providers"].items():
         r = p.get("refresh") or {}
         if r.get("strategy") != "openrouter":
             continue
-        for tier, or_id in r["ids"].items():
-            m = p["models"][tier]
-            inp = m["input_price_per_1m"] * (2 if (pid, tier) == ("openai", "tier_fast") else 1)
-            pricing = {"prompt": str(inp / 1e6), "completion": str(m["output_price_per_1m"] / 1e6)}
-            if "cached_input_price_per_1m" in m:
-                pricing["input_cache_read"] = str(m["cached_input_price_per_1m"] / 1e6)
-            feed.append({"id": or_id, "pricing": pricing})
+        for tier in r["ids"]:
+            models = tier_models(p["models"][tier])   # SC3b: some tiers list several
+            for m in models:
+                or_id = openrouter_id(r["ids"], tier, m["model_id"], len(models))
+                if not or_id:
+                    continue
+                inp = m["input_price_per_1m"] * (2 if (pid, tier) == ("openai", "tier_fast") else 1)
+                pricing = {"prompt": str(inp / 1e6), "completion": str(m["output_price_per_1m"] / 1e6)}
+                if "cached_input_price_per_1m" in m:
+                    pricing["input_cache_read"] = str(m["cached_input_price_per_1m"] / 1e6)
+                feed.append({"id": or_id, "pricing": pricing})
     return {"data": feed}
 
 

@@ -7,6 +7,100 @@ One task per unit, PARTIAL-honest over DONE-false, closures noted inline.
 
 ## Active
 
+### SC3b — Newer models (owner-verified 2026-11-23)
+
+**Goal:** part (b) of SC3, for this round: use SC3a's list tiers to add newer
+models beside the existing rows. Research reports read each provider's own pages on
+2026-11-23 (no OpenRouter or aggregator numbers); the owner checked every price below
+against the provider pricing pages on 2026-11-23 and they matched.
+
+**Added** (USD per 1M tokens, input / output / cache read; each existing row stays
+first in its list and unchanged):
+- Anthropic `tier_powerful`: `claude-fable-5-2` 8 / 40 / 0.20, ctx 1000000
+  ("Anthropic's most capable model open to all customers").
+- OpenAI `tier_powerful`: `gpt-6.2-sol` 2 / 10 / 0.10 and `gpt-6.2-astra`
+  8 / 40 / 0.40, ctx 1050000 (Sol "our go-to model for everyday work", Astra "our
+  most capable model").
+- Gemini `tier_fast`: `gemini-3.5-flash-lite` 0.30 / 2.50 / 0.03 (named replacement
+  for 3.1-flash-lite, shutdown 2027-05-07); `tier_balanced`: `gemini-4-hydrogen`
+  1.50 / 7.50 / 0.075, **balanced, not powerful** (Google's migration table maps
+  3.8-flash to it, confirming the Flash-class read behind SC1e decision B);
+  `tier_powerful`: `gemini-4-neon` 3 / 15 / 0.15 (named successor of
+  3.1-pro-preview, no promo). ctx 1048576.
+
+Tiers now listing several models: Anthropic powerful (2), OpenAI powerful (3),
+Gemini fast, balanced and powerful (2 each); 30 model rows in all (was 24). Notes:
+`anthropic_sc3b`, `openai_sc3b`, `gemini_sc3b` (source URL, capability quote,
+"owner-verified 2026-11-23") and `sc3b_not_added`; `notes.gemini` no longer says
+Hydrogen is not adopted. `verified_by` gained an SC3b sentence at the front;
+**`verified_at` stays 2026-11-14** because the existing rows were not re-read.
+
+**Not added (owner decisions):** `zai-glm-5-3-flash` (third-party model on the
+Mistral key); `qwen4-max` (thinking mode on by default; hold until the client can
+turn thinking off per model); `qwen3.7-flash` (priced by prompt size; wait for SC4);
+any model on a promo price (gemini-4-carbon, gemini-4-argon, gpt-5.6-sol and the
+others in the reports). Also not added, per the reports: claude-mythos-5-2
+(verified organisations only), qwen3.7-plus, grok-4.20 / 4.6 (price duplicates),
+Groq qwen3.8-27b (preview), ministral-14b and zai-glm-5-3.
+
+**Housekeeping:** `notes.grok` records that grok-build-0.1 reached end of life on
+2026-11-19 (docs.x.ai release notes; never adopted). The checklist asked to fix a
+"grok-4.7 256k" context in the note, but the 256k there was grok-build-0.1's (its
+page says 500k); grok-4.7 already read 500k. The note now gives grok-build-0.1 as
+500k and states grok-4.7 500k.
+
+**OpenRouter ids:** all six follow the existing `refresh.ids` pattern
+(`anthropic/claude-fable-5.2`, `openai/gpt-6.2-sol`, `openai/gpt-6.2-astra`,
+`google/gemini-3.5-flash-lite`, `google/gemini-4-hydrogen`, `google/gemini-4-neon`)
+and were confirmed present in the openrouter.ai/api/v1/models feed on 2026-11-28 (id
+lookup only; no number taken from it). They are mapped per model
+(`{model_id: openrouter_id}`), so the daily drift check covers them now; the feed's
+prices for them matched the owner's at that time. **Found, not changed:** two
+existing ids are absent from that feed, `mistralai/mistral-small` and
+`deepseek/deepseek-flash`, so the drift job reports Mistral and DeepSeek as
+`fetch_failed` (no drift signal) until they are remapped. Separate fix.
+
+**Routing:** `route()`, every key, 1000/500, health ignored: **no winner changes**
+(fast Groq openai/gpt-oss-20b, balanced Groq openai/gpt-oss-120b, powerful Groq
+openai/gpt-oss-120b; same with `latency_sensitive`). A grid of 3240 cases (3 tiers ×
+9 volumes from 20/50000 to 500000/2000 × cache 0/0.25/0.5/0.75/0.9/0.99 × latency
+on/off × every key, each single key, all-but-Groq) gave 6 winner changes, all for a
+**Gemini-only** caller in `tier_powerful` at 99% cache (100000/1000, 200000/500,
+500000/2000): gemini-4-neon beats gemini-3.1-pro-preview because its cache rate is
+lower (0.15 vs 0.20). It needs more than about 95% of input cached, more as output
+grows. No other new model wins anywhere: gpt-6.2-sol ties gpt-6.1-sol exactly and the
+`model_id` tie-break ranks it second; the rest cost more on every meter than the row
+before them.
+
+**Savings change (flagged):** the savings baseline is the most expensive eligible
+*model* (SC3a). In `tier_powerful` it becomes claude-fable-5-2 or gpt-6.2-astra
+whenever Anthropic or OpenAI is keyed, about twice Opus 5.5, so the reported savings
+roughly double there (e.g. all keys, 1000/500: 0.01355 vs Opus → 0.02755 vs Fable,
+96.79% → 98.39%), and an Anthropic- or OpenAI-only caller now gets a savings figure
+against that provider's own flagship. That is SC3a's rule, applied as designed; no
+code changed. Whether a premium model should set the headline baseline is a product
+question for later.
+
+**Snapshot:** `tests/fixtures/shipped_routing_snapshot.json` (pre-SC3a, 213ec79) is
+unchanged. `test_shipped_routing_snapshot.py` now (1) strips the six SC3b models
+from the shipped table and checks that it still matches the fixture exactly;
+(2) checks the shipped table case by case against it: every winner, ranked pool and
+deprioritized list is identical, the old estimates keep their order, the extra
+estimates and exclusions are exactly the SC3b models', and savings move in exactly
+72 `tier_powerful` cases, each time to a Fable or Astra baseline (recomputing without
+the SC3b models gives the fixture's figure); (3) pins the full SC3b routing in a
+new fixture, `shipped_routing_snapshot_sc3b.json` (generated once with
+`python tests/test_shipped_routing_snapshot.py sc3b`; same never-regenerate rule).
+
+**Downstream:** MCPIZE_LISTING.md regenerated (6 new rows). README provider table and
+MCPIZE_DOCS tier table list the new models; both now describe the savings baseline
+as the most expensive eligible model. Tests that counted one row per provider now
+count per model (key safety, router, pricing, pricing server, server tools); the
+drift-feed helpers in `test_drift_check.py` and `test_server_tools.py` map ids per
+model; new pins for the six rows, their ids and the Sol tie. No SC3a code changed.
+708 tests pass (random order, four runs; was 703); coverage 97.15%.
+`gen_listing.py --check` and `check_prices.py` pass.
+
 ### SC3a — Multiple models per tier
 
 **Goal:** let a provider list several models in one tier, so routing picks the
@@ -879,8 +973,11 @@ the two forces that fight each other; this sequence resolves them.
   providers. Comprehensiveness is the payoff, but it only stays honest because SC2
   keeps it current automatically. Depends on SC2. **Part (a) done 2026-11-23** — see
   "SC3a — Multiple models per tier" under Active (list tiers, per-model ranking and
-  failover; no price or model changed). **Part (b) is next as SC3b:** add models with
-  owner-verified prices. Deliberately NOT about adding
+  failover; no price or model changed). **Part (b) done for this round 2026-11-23
+  as SC3b** — see "SC3b — Newer models (owner-verified 2026-11-23)" under Active (six
+  models for Anthropic, OpenAI and Gemini; no tier winner changed). Later rounds
+  repeat it as providers release models; held for now: qwen4-max (thinking default),
+  qwen3.7-flash (SC4), zai-glm-5-3-flash (owner said no). Deliberately NOT about adding
   new providers — that's separate and mostly stays deferred (see below). **KPI-coverage driver (2026-09, see PRICING_STRATEGY.md):** if the pricing data is positioned as financial-KPI intelligence, SC3's target list explicitly adds the financially-material players — major labs' full lineups and the cloud gateways (Azure OpenAI / AWS Bedrock / Google Vertex, in scope here as KPI-coverage targets even though deferred as routing targets) — because a KPI series that omits them is incomplete as market intelligence. Rationale shifts from 'more arbitrage' to 'citable coverage'; timing unchanged (still behind SC2).
 
 - ~~**SC1c — Catalog-wide "cheapest current" pass (deferred from SC1b, 2026-10-12).**~~

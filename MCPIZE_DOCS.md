@@ -57,17 +57,17 @@ is automatically excluded from routing.
 
 Rather than specifying model names directly, cheaprouter uses three tiers. Each
 tier groups comparable models from each provider; it is a price bucket, not a claim
-that the models are equivalent in quality. Today the shipped table lists one model
-per provider per tier, but `prices.json` lets a provider list several in a tier, and
-each is then priced and ranked on its own. The router picks the cheapest model in
-the tier you ask for, so choose the tier your task needs and use
-`excluded_providers` for providers you don't want.
+that the models are equivalent in quality. A provider can list several models in a
+tier, and each is then priced and ranked on its own. The shipped table does this
+for Gemini in every tier, and for Anthropic and OpenAI in `tier_powerful`. The router
+picks the cheapest model in the tier you ask for, so choose the tier your task needs
+and use `excluded_providers` for providers you don't want.
 
 | Tier | Best for | Example models |
 |------|----------|----------------|
-| `tier_fast` | Simple tasks, high volume, cost-sensitive | Haiku 5.5, GPT-6 Luna, Gemini 3.1 Flash-Lite, GPT-OSS 20B (Groq), Qwen Flash, DeepSeek Flash, Grok 4.3 |
-| `tier_balanced` | Most everyday tasks | Sonnet 5.5, GPT-6.1 Terra, Gemini 3.1 Flash-Lite, GPT-OSS 120B (Groq), Mistral Large 4, Qwen Plus, DeepSeek Flash, Grok 4.3 |
-| `tier_powerful` | Complex reasoning, long context | Opus 5.5, GPT-6.1 Sol, Gemini 3.1 Pro (preview), GPT-OSS 120B (Groq), Mistral Large 4, DeepSeek V4 Pro, Qwen Max, Grok 4.7 |
+| `tier_fast` | Simple tasks, high volume, cost-sensitive | Haiku 5.5, GPT-6 Luna, Gemini 3.1 Flash-Lite, Gemini 3.5 Flash-Lite, GPT-OSS 20B (Groq), Qwen Flash, DeepSeek Flash, Grok 4.3 |
+| `tier_balanced` | Most everyday tasks | Sonnet 5.5, GPT-6.1 Terra, Gemini 3.1 Flash-Lite, Gemini 4 Hydrogen, GPT-OSS 120B (Groq), Mistral Large 4, Qwen Plus, DeepSeek Flash, Grok 4.3 |
+| `tier_powerful` | Complex reasoning, long context | Opus 5.5, Fable 5.2, GPT-6.1 Sol, GPT-6.2 Sol, GPT-6.2 Astra, Gemini 3.1 Pro (preview), Gemini 4 Neon, GPT-OSS 120B (Groq), Mistral Large 4, DeepSeek V4 Pro, Qwen Max, Grok 4.7 |
 
 The fast tier also includes Mistral Small. Exact model IDs and prices are in
 `prices.json` and returned by `arbitrage_provider_status`.
@@ -540,7 +540,7 @@ Groq openai/gpt-oss-20b, `tier_balanced` to Groq openai/gpt-oss-120b, and
 DeepSeek and Qwen drop out and Groq wins all three tiers. Cache-heavy requests can
 favour DeepSeek or Anthropic. OpenAI gpt-6-luna ties Anthropic claude-haiku-5-5
 exactly on every `tier_fast` request (both 0.10/0.50, cache 0.01), which matters on
-cache-heavy requests where the pair can come first; the tie-break picks Anthropic. Run `arbitrage_estimate_cost` for your own volumes.
+cache-heavy requests where the pair can come first; the tie-break picks Anthropic. The newer models added in SC3b (Claude Fable 5.2, GPT-6.2 Sol and Astra, Gemini 3.5 Flash-Lite, Gemini 4 Hydrogen and Neon) never take a tier with every key. gpt-6.2-sol ties gpt-6.1-sol exactly and ranks second on `model_id`. For a caller holding only a Gemini key, gemini-4-neon beats gemini-3.1-pro-preview on very cache-heavy `tier_powerful` requests (more than about 95% of the input cached, more still as output grows), because its cache-read rate is lower. Run `arbitrage_estimate_cost` for your own volumes.
 
 **What does `latency_sensitive` actually do?**
 It excludes providers whose estimated round-trip latency exceeds 300ms. From
