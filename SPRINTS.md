@@ -55,10 +55,25 @@ page says 500k); grok-4.7 already read 500k. The note now gives grok-build-0.1 a
 and were confirmed present in the openrouter.ai/api/v1/models feed on 2026-11-28 (id
 lookup only; no number taken from it). They are mapped per model
 (`{model_id: openrouter_id}`), so the daily drift check covers them now; the feed's
-prices for them matched the owner's at that time. **Found, not changed:** two
-existing ids are absent from that feed, `mistralai/mistral-small` and
-`deepseek/deepseek-flash`, so the drift job reports Mistral and DeepSeek as
-`fetch_failed` (no drift signal) until they are remapped. Separate fix.
+prices for them matched the owner's at that time. **Stale ids, remapped at
+integration (2026-11-28):** `mistralai/mistral-small` and `deepseek/deepseek-flash`
+were absent from the feed (the drift job reported Mistral and DeepSeek as
+`fetch_failed`), and `mistralai/mistral-large` now names the old Mistral Large (2/6,
+a false +186% drift). `refresh.ids` now map the models the API aliases resolve to
+(notes.mistral, notes.deepseek), each equal to the table in the 2026-11-28 feed:
+`mistralai/mistral-small-2603` (Small 4, 0.15/0.60/0.015),
+`mistralai/mistral-large-4-0` (Large 4, 0.70/2.10/0.07) and
+`deepseek/deepseek-v4.1-flash-1017` (0.15/0.60/0.003; the table encodes DeepSeek's
+off-peak rate, and the feed matches it, not the 2x peak rate). No price changed.
+Live drift check after the remap: significant 3, minor 0, fetch_failed 0, manual 2
+(groq, qwen).
+
+**Open item:** the three significant rows are all `deepseek-v4-pro`
+(`deepseek/deepseek-v4-pro`, which the feed now labels "V4 Pro 0423": 0.89 / 1.5069
+/ 0.20 vs the table's 0.66 / 1.98 / 0.022). No feed entry matches the table
+(off-peak or 2x peak; `deepseek-v4-pro-0813` is 0.0999 / 5 / 0.0999), so the id was
+not remapped and no price changed. Needs a check on DeepSeek's pricing page, then
+either a remap or a price update by the owner.
 
 **Routing:** `route()`, every key, 1000/500, health ignored: **no winner changes**
 (fast Groq openai/gpt-oss-20b, balanced Groq openai/gpt-oss-120b, powerful Groq
@@ -70,35 +85,52 @@ on/off × every key, each single key, all-but-Groq) gave 6 winner changes, all f
 lower (0.15 vs 0.20). It needs more than about 95% of input cached, more as output
 grows. No other new model wins anywhere: gpt-6.2-sol ties gpt-6.1-sol exactly and the
 `model_id` tie-break ranks it second; the rest cost more on every meter than the row
-before them.
+before them. Re-run at integration on the reviewed SC3a code (same
+grid plus cache 0.95-0.98): same result; the threshold is 0.952 with no output
+(Gemini Pro 2 − 1.8c vs Neon 3 − 2.85c per input token). Beyond that grid, over
+every key subset, the same flip happens wherever Gemini already wins
+`tier_powerful` (e.g. Anthropic + Gemini at 99% cached), and only there.
 
-**Savings change (flagged):** the savings baseline is the most expensive eligible
-*model* (SC3a). In `tier_powerful` it becomes claude-fable-5-2 or gpt-6.2-astra
-whenever Anthropic or OpenAI is keyed, about twice Opus 5.5, so the reported savings
-roughly double there (e.g. all keys, 1000/500: 0.01355 vs Opus → 0.02755 vs Fable,
-96.79% → 98.39%), and an Anthropic- or OpenAI-only caller now gets a savings figure
-against that provider's own flagship. That is SC3a's rule, applied as designed; no
-code changed. Whether a premium model should set the headline baseline is a product
-question for later.
+**Savings (corrected at integration):** SC3b was built before SC3a's review fixes and
+recorded savings roughly doubling against Fable/Astra. Under the reviewed rule the
+baseline is the most expensive **other** eligible provider, each represented by its
+**cheapest** model in the tier, so Fable and Astra (never their provider's cheapest)
+cannot be the baseline, and a single-provider caller gets `null`. At 1000/500 every
+tier's winner and savings are unchanged by SC3b: with every key, fast 0.002275
+(91.0%) vs grok-4.3, balanced 0.00655 (93.57%) vs claude-sonnet-5-5, powerful
+0.01355 (96.79%) vs claude-opus-5-5; all but Groq the same baselines (powerful
+0.01235, 88.21%); each single key, `null` as before, including Anthropic-, OpenAI-
+and Gemini-only. The only savings that move are `tier_powerful` requests with more
+than about 95% of input cached where Gemini is involved and gemini-4-neon is now
+Gemini's cheapest: when Gemini wins, the saving vs the same baseline grows (Anthropic +
+Gemini, 100000/1000, 99% cached: 0.01 (22.83%) → 0.01095 (25.0%) vs Opus); when
+Gemini is the baseline, it is now priced as Neon and the saving shrinks (OpenAI +
+Gemini, same request: 0.0119 (35.21%) vs gemini-3.1-pro-preview → 0.01095 (33.33%)
+vs gemini-4-neon). Neither case occurs with every key, all but Groq, or one key.
 
 **Snapshot:** `tests/fixtures/shipped_routing_snapshot.json` (pre-SC3a, 213ec79) is
-unchanged. `test_shipped_routing_snapshot.py` now (1) strips the six SC3b models
-from the shipped table and checks that it still matches the fixture exactly;
-(2) checks the shipped table case by case against it: every winner, ranked pool and
-deprioritized list is identical, the old estimates keep their order, the extra
-estimates and exclusions are exactly the SC3b models', and savings move in exactly
-72 `tier_powerful` cases, each time to a Fable or Astra baseline (recomputing without
-the SC3b models gives the fixture's figure); (3) pins the full SC3b routing in a
-new fixture, `shipped_routing_snapshot_sc3b.json` (generated once with
-`python tests/test_shipped_routing_snapshot.py sc3b`; same never-regenerate rule).
+unchanged. `test_shipped_routing_snapshot.py` (1) strips the six SC3b models from
+the shipped table and checks that it still matches the fixture exactly; (2) checks
+the shipped table case by case against it: every winner, ranked pool,
+deprioritized list, exclusion row and savings figure is identical, the old
+estimates keep their order and the extra estimates are exactly the SC3b models'
+(no savings baseline is an SC3b model anywhere in the grid); (3) pins the full SC3b
+routing in `shipped_routing_snapshot_sc3b.json`, regenerated at integration on the
+reviewed code with the same generator (`python tests/test_shipped_routing_snapshot.py
+sc3b`); against SC3b's own version, estimates are unchanged, exclusions collapse to
+one row per provider and the 72 Fable/Astra savings return to the pre-SC3a figures.
+Same never-regenerate rule. New pins: headline savings unchanged at 1000/500, and the
+two Neon cases above.
 
 **Downstream:** MCPIZE_LISTING.md regenerated (6 new rows). README provider table and
-MCPIZE_DOCS tier table list the new models; both now describe the savings baseline
-as the most expensive eligible model. Tests that counted one row per provider now
-count per model (key safety, router, pricing, pricing server, server tools); the
+MCPIZE_DOCS tier table list the new models; both keep SC3a's reviewed description of
+the savings baseline (most expensive other provider, at its cheapest model). Tests
+that counted one row per provider now count per model (pricing, pricing server,
+server tools); exclusion counts stay one per provider (key safety, router); the
 drift-feed helpers in `test_drift_check.py` and `test_server_tools.py` map ids per
 model; new pins for the six rows, their ids and the Sol tie. No SC3a code changed.
-708 tests pass (random order, four runs; was 703); coverage 97.15%.
+After merging onto the reviewed SC3a: 739 tests pass (random order, four runs);
+coverage 97.22%.
 `gen_listing.py --check` and `check_prices.py` pass.
 
 ### SC3a — Multiple models per tier
