@@ -246,10 +246,10 @@
         },
         "tier_powerful": {
           "model_id": "deepseek-v4-pro",
-          "input_price_per_1m": 0.66,
-          "output_price_per_1m": 1.98,
+          "input_price_per_1m": 0.77754,
+          "output_price_per_1m": 1.5851,
           "context_window": 1000000,
-          "cached_input_price_per_1m": 0.022
+          "cached_input_price_per_1m": 0.2
         }
       },
       "refresh": {
