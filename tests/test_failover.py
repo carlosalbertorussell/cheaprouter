@@ -61,16 +61,23 @@ def test_ranked_pool_present_and_ordered():
     assert d.ranked_pool, "ranked_pool must be populated"
     # first entry is the winner
     assert d.ranked_pool[0] == d.winner.provider_id
-    # cheapest-first: Groq leads tier_fast
-    assert d.ranked_pool[0] == "groq"
+    # cheapest-first: the cheapest estimate leads, and costs never go down the pool
+    cost = {e.provider_id: e.total_cost_usd for e in d.all_estimates}
+    assert cost[d.ranked_pool[0]] == min(cost[p] for p in d.ranked_pool)
+    assert [cost[p] for p in d.ranked_pool] == sorted(cost[p] for p in d.ranked_pool)
 
 
 def test_ranked_pool_only_eligible():
-    # Only two keys → pool has exactly those two, in cost order.
-    keys = {"groq": "k", "anthropic": "k"}
-    d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=keys, health_aware=False)
-    assert set(d.ranked_pool) == {"groq", "anthropic"}
-    assert d.ranked_pool[0] == "groq"   # cheaper
+    # Only two keys → pool has exactly those two, in cost order. The pair is the
+    # cheapest and the dearest tier_fast provider, so their order is never a tie.
+    full = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=False)
+    cheap, dear = full.ranked_pool[0], full.ranked_pool[-1]
+    cost = {e.provider_id: e.total_cost_usd for e in full.all_estimates}
+    assert cost[cheap] < cost[dear]
+    for keys in ({cheap: "k", dear: "k"}, {dear: "k", cheap: "k"}):
+        d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=keys, health_aware=False)
+        assert set(d.ranked_pool) == {cheap, dear}
+        assert d.ranked_pool == [cheap, dear]   # cheaper first
 
 
 def test_ranked_pool_in_decision_dict():
@@ -79,22 +86,26 @@ def test_ranked_pool_in_decision_dict():
 
 
 def test_deprioritized_provider_last_in_pool(tmp_path, monkeypatch):
-    # Wire health onto an isolated store, make groq unhealthy, confirm it sinks
-    # to the BACK of ranked_pool (so failover would try it last, not first).
+    # Wire health onto an isolated store, make the cheapest provider unhealthy,
+    # confirm it sinks to the BACK of ranked_pool (so failover would try it last,
+    # not first).
     import history
+    first = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS,
+                  health_aware=False).winner
     monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
     monkeypatch.delenv("UPSTASH_REDIS_REST_TOKEN", raising=False)
     monkeypatch.setenv("ARBITRAGE_HISTORY_FILE", str(tmp_path / "h.jsonl"))
     for i in range(5):
         history.log_decision(
-            {"winner": {"provider_id": "groq", "provider_name": "Groq",
-                        "region": "us", "total_cost_usd": 0.001},
+            {"winner": {"provider_id": first.provider_id,
+                        "provider_name": first.provider_name,
+                        "region": first.region, "total_cost_usd": 0.001},
              "tier": "tier_fast", "savings": {}},
             session=f"t{i}", actual_cost_usd=0.001, error="RateLimitError: 429",
             transient=True)
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
-    assert d.ranked_pool[-1] == "groq"       # sunk to the back
-    assert d.ranked_pool[0] != "groq"        # not the first attempt
+    assert d.ranked_pool[-1] == first.provider_id    # sunk to the back
+    assert d.ranked_pool[0] != first.provider_id     # not the first attempt
 
 
 # ─── failover loop integration (mocked provider calls) ────────────────────────
@@ -145,7 +156,7 @@ def _params(**kw):
 
 
 def test_failover_succeeds_on_second_provider(isolate, monkeypatch):
-    # First provider (groq) 429s; second must be tried and succeed.
+    # First provider (the winner) 429s; second must be tried and succeed.
     calls = []
     async def fake(provider, model, api_key, messages, system_prompt, max_tokens):
         calls.append(provider.name)

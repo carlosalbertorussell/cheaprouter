@@ -29,6 +29,17 @@ is kept as it was, and pinned three ways:
   SC3b table (`python tests/test_shipped_routing_snapshot.py sc3b`), pins its
   full routing so any later change shows up. Same rule: never regenerate it to
   make a test pass.
+
+SC1f (2026-12-08, owner-checked) repriced Groq and dropped Mistral Small 4's
+cache rate (PRE_SC1F holds the old values). That is a genuine price change, so
+routing moved; both historical fixtures stay as they were and are pinned
+against pre_sc1f(table), the shipped table with exactly those old values put
+back. Everything above about SC3b is therefore checked on the table SC3b was
+made on. tests/fixtures/shipped_routing_snapshot_sc1f.json, generated once from
+the SC1f table (`python tests/test_shipped_routing_snapshot.py sc1f`), pins the
+shipped table's full routing from here on, and
+test_sc1f_changes_only_groq_and_mistral_small_rows checks that the only
+estimate rows SC1f touched are those three models'.
 """
 
 import copy
@@ -43,6 +54,7 @@ from router import route
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "shipped_routing_snapshot.json"
 FIXTURE_SC3B = Path(__file__).resolve().parent / "fixtures" / "shipped_routing_snapshot_sc3b.json"
+FIXTURE_SC1F = Path(__file__).resolve().parent / "fixtures" / "shipped_routing_snapshot_sc1f.json"
 
 # The models SC3b (2026-11-23) added, by provider and tier.
 SC3B_MODELS = {
@@ -53,6 +65,23 @@ SC3B_MODELS = {
     ("gemini", "tier_powerful"): ["gemini-4-neon"],
 }
 SC3B_IDS = {m for ms in SC3B_MODELS.values() for m in ms}
+
+# SC1f (2026-12-08): the rows it repriced, as (provider, tier) -> (model_id,
+# {field: (value before SC1f, value after SC1f)}). None means the field is absent.
+PRE_SC1F = {
+    ("groq", "tier_fast"): ("openai/gpt-oss-20b", {
+        "input_price_per_1m": (0.075, 0.17), "output_price_per_1m": (0.3, 0.36),
+        "cached_input_price_per_1m": (0.037, 0.09)}),
+    ("groq", "tier_balanced"): ("openai/gpt-oss-120b", {
+        "input_price_per_1m": (0.15, 0.33), "output_price_per_1m": (0.6, 0.71),
+        "cached_input_price_per_1m": (0.075, 0.17)}),
+    ("groq", "tier_powerful"): ("openai/gpt-oss-120b", {
+        "input_price_per_1m": (0.15, 0.33), "output_price_per_1m": (0.6, 0.71),
+        "cached_input_price_per_1m": (0.075, 0.17)}),
+    ("mistral", "tier_fast"): ("mistral-small-latest", {
+        "cached_input_price_per_1m": (0.015, None)}),
+}
+SC1F_IDS = {mid for mid, _ in PRE_SC1F.values()}
 
 TIERS = ["tier_fast", "tier_balanced", "tier_powerful"]
 VOLUMES = [(1000, 500), (200_000, 500), (20, 50_000)]
@@ -95,6 +124,23 @@ def strip_sc3b(table: dict) -> dict:
         prov["models"][tier] = kept[0]
         ids = prov["refresh"]["ids"]
         ids[tier] = ids[tier][kept[0]["model_id"]]
+    return t
+
+
+def pre_sc1f(table: dict) -> dict:
+    """The table with SC1f's price changes undone: each PRE_SC1F row must hold
+    exactly its post-SC1f values, and gets its pre-SC1f values back. Nothing
+    else is touched."""
+    t = copy.deepcopy(table)
+    for (pid, tier), (model_id, fields) in PRE_SC1F.items():
+        m = t["providers"][pid]["models"][tier]
+        assert isinstance(m, dict) and m["model_id"] == model_id, (pid, tier)
+        for field, (before, after) in fields.items():
+            assert m.get(field) == after, (pid, tier, field, m.get(field))
+            if before is None:
+                m.pop(field, None)
+            else:
+                m[field] = before
     return t
 
 
@@ -157,14 +203,59 @@ def _assert_same(expected: dict, actual: dict):
 def test_pre_sc3b_table_routes_identically_to_pre_sc3a_snapshot():
     # SC3a's guarantee, on the table it was written for: the shipped table minus
     # the six SC3b models is the table of 213ec79 and must route exactly as it did.
-    stripped = strip_sc3b(shipped_table())
+    # SC1f's repricing is undone first: the fixture records routing at the old prices.
+    stripped = strip_sc3b(pre_sc1f(shipped_table()))
     assert all(isinstance(m, dict) for p in stripped["providers"].values()
                for m in p["models"].values())
     _assert_same(json.loads(FIXTURE.read_text()), compute(providers._build_providers(stripped)))
 
 
-def test_shipped_table_routes_identically_to_sc3b_snapshot():
-    _assert_same(json.loads(FIXTURE_SC3B.read_text()), compute())
+def test_pre_sc1f_table_routes_identically_to_sc3b_snapshot():
+    # The SC3b fixture records the SC3b table; with SC1f's changes undone, the
+    # shipped table is that table again and must route exactly as it did.
+    _assert_same(json.loads(FIXTURE_SC3B.read_text()),
+                 compute(providers._build_providers(pre_sc1f(shipped_table()))))
+
+
+def test_shipped_table_routes_identically_to_sc1f_snapshot():
+    _assert_same(json.loads(FIXTURE_SC1F.read_text()), compute())
+
+
+def test_sc1f_changes_only_groq_and_mistral_small_rows():
+    """SC1f against the SC3b fixture: every estimate row of another model keeps
+    its cost, and the rows of the other models keep their relative order. Only
+    gpt-oss-20b, gpt-oss-120b and mistral-small-latest moved."""
+    before = json.loads(FIXTURE_SC3B.read_text())["estimates"]
+    after = json.loads(FIXTURE_SC1F.read_text())["estimates"]
+    assert sorted(before) == sorted(after)
+    changed = set()
+    for group in before:
+        others_b = [x for x in before[group] if x[1] not in SC1F_IDS]
+        others_a = [x for x in after[group] if x[1] not in SC1F_IDS]
+        assert others_a == others_b, group
+        assert sorted(x[:2] for x in after[group]) == sorted(x[:2] for x in before[group])
+        changed |= {x[1] for x in after[group] if x not in before[group]}
+    assert changed == SC1F_IDS     # every repriced row moved somewhere in the grid
+    # The headline winners (every key, 1000/500, no cache), before and after.
+    def winners(fixture):
+        cases = json.loads(fixture.read_text())["cases"]
+        return {(t, o): cases[f"{t}|1000/500|cache0.0|all|{o}"]["winner"][:2]
+                for t in TIERS for o in ("plain", "latency_sensitive")}
+    groq_120b = ["groq", "openai/gpt-oss-120b"]
+    assert winners(FIXTURE_SC3B) == {
+        ("tier_fast", "plain"): ["groq", "openai/gpt-oss-20b"],
+        ("tier_fast", "latency_sensitive"): ["groq", "openai/gpt-oss-20b"],
+        ("tier_balanced", "plain"): groq_120b,
+        ("tier_balanced", "latency_sensitive"): groq_120b,
+        ("tier_powerful", "plain"): groq_120b,
+        ("tier_powerful", "latency_sensitive"): groq_120b}
+    assert winners(FIXTURE_SC1F) == {
+        ("tier_fast", "plain"): ["qwen", "qwen-flash"],
+        ("tier_fast", "latency_sensitive"): ["anthropic", "claude-haiku-5-5"],
+        ("tier_balanced", "plain"): ["deepseek", "deepseek-flash"],
+        ("tier_balanced", "latency_sensitive"): groq_120b,
+        ("tier_powerful", "plain"): groq_120b,
+        ("tier_powerful", "latency_sensitive"): groq_120b}
 
 
 def test_sc3b_changes_no_winner_and_only_adds_its_own_models():
@@ -172,7 +263,7 @@ def test_sc3b_changes_no_winner_and_only_adds_its_own_models():
     pool, deprioritized list, exclusion row and savings figure; the old estimates
     keep their order; the extra estimates are exactly the SC3b models'."""
     expected = json.loads(FIXTURE.read_text())
-    reg = shipped_registry()
+    reg = providers._build_providers(pre_sc1f(shipped_table()))   # the SC3b table
     vs_models = set()
     for name, kw in cases():
         d, exp = route(reg, **kw), expected["cases"][name]
@@ -199,10 +290,13 @@ def test_sc3b_changes_no_winner_and_only_adds_its_own_models():
 
 
 def _route_both(tier, inp, out, cached, keys):
+    # SC3b's effect, on the table it was made on: SC1f's repricing undone on both sides.
     kw = dict(user_keys={k: "sk-test-FAKE" for k in keys}, health_aware=False)
-    old = providers._build_providers(strip_sc3b(shipped_table()))
+    sc3b = pre_sc1f(shipped_table())
+    old = providers._build_providers(strip_sc3b(sc3b))
     return (route(old, tier, inp, out, cached_input_tokens=cached, **kw),
-            route(shipped_registry(), tier, inp, out, cached_input_tokens=cached, **kw))
+            route(providers._build_providers(sc3b), tier, inp, out,
+                  cached_input_tokens=cached, **kw))
 
 
 def _sv(d):
@@ -271,7 +365,10 @@ def test_shipped_decision_dict_keeps_every_pre_sc3a_key():
 
 
 if __name__ == "__main__":
-    # Used once at 213ec79 to write FIXTURE, and once with "sc3b" on the SC3b
-    # table to write FIXTURE_SC3B. Never rerun to make a failing test pass.
-    target = FIXTURE_SC3B if sys.argv[1:] == ["sc3b"] else FIXTURE
+    # Used once at 213ec79 to write FIXTURE, once with "sc3b" on the SC3b table
+    # to write FIXTURE_SC3B, and once with "sc1f" on the SC1f table (2026-12-08)
+    # to write FIXTURE_SC1F. Each writes the current shipped table's routing.
+    # Never rerun to make a failing test pass.
+    target = {"sc3b": FIXTURE_SC3B, "sc1f": FIXTURE_SC1F}.get(
+        sys.argv[1] if sys.argv[1:] else "", FIXTURE)
     target.write_text(json.dumps(compute(), separators=(",", ":"), sort_keys=True) + "\n")
