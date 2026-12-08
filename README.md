@@ -253,6 +253,31 @@ input rate. OpenAI gpt-6-luna and Anthropic claude-haiku-5-5 have identical pric
 matters on cache-heavy requests, where the pair can come first; the tie-break
 (latency, then `provider_id`) picks Anthropic.
 
+**Price bands (SC4a schema; the shipped table has none yet).** A model may add
+`time_bands` *or* `prompt_tiers` (not both) beside its base prices, which apply
+outside every band. Band prices are absolute USD per 1M tokens, not multipliers.
+
+```json
+"time_bands": [{"name": "peak", "days": ["mon", "tue", "wed", "thu", "fri"],
+                "start_utc": "01:00", "end_utc": "04:00",
+                "input_price_per_1m": 0.30, "output_price_per_1m": 1.20,
+                "cached_input_price_per_1m": 0.006}],
+"prompt_tiers": [{"above_input_tokens": 200000, "input_price_per_1m": 4.0,
+                  "output_price_per_1m": 18.0, "cached_input_price_per_1m": 0.40}]
+```
+
+`days` are UTC weekdays (`"mon"`..`"sun"` or 0-6, Monday = 0); a window is
+`[start_utc, end_utc)` in UTC, never crosses midnight (write two bands; `"24:00"` is
+a valid end) and may not overlap another. The highest prompt tier whose threshold
+the prompt's input tokens (cached included) *exceed* (strictly greater) prices the
+whole request. A band without `cached_input_price_per_1m` bills cached tokens at its
+input rate. Responses report the band used as `price_band` (`{"time",
+"prompt_tier_above"}`, null = base prices); routing, actual cost and savings use the
+same instant, captured when the request starts. Bands are not drift-checked (the
+OpenRouter feed has none). A model whose `context_window` can't hold the prompt plus
+the output it must leave room for (`max_tokens` when routing a completion) is
+excluded from routing.
+
 All eight providers were re-read on 2026-11-14, the table's `verified_at`: six in
 SC1e and Groq and Qwen in SC1d (see `prices.json` notes). The table expires on
 2026-12-29. The pricing pages each provider is checked against are listed in

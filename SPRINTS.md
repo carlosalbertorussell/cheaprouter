@@ -7,6 +7,168 @@ One task per unit, PARTIAL-honest over DONE-false, closures noted inline.
 
 ## Active
 
+### SC4a — Time-of-day and prompt-size pricing bands
+
+**Goal:** part (a) of SC4: let a model's price vary by time of day (DeepSeek bills 2x at
+01:00–04:00 and 06:00–10:00 UTC Mon–Fri) and by prompt size (Gemini, Anthropic, Grok
+and OpenAI flagships above ~200K tokens; Qwen 3.7 Flash at 32K / 256K / 1M), chosen at
+request time. Schema and engine only: **prices.json is unchanged and has no bands**,
+so the shipped table prices exactly as before at every hour. Part (b), SC4b, adds
+owner-verified band data. **Region/jurisdiction pricing is out of scope, deferred to
+SC6.** The coordinator added context-window eligibility to the scope (below).
+
+**Schema** (optional per model; `bands.py`, run by `pricing_table.validate_providers`):
+
+```json
+"time_bands": [{"name": "peak", "days": ["mon", "tue", "wed", "thu", "fri"],
+                "start_utc": "01:00", "end_utc": "04:00",
+                "input_price_per_1m": 0.30, "output_price_per_1m": 1.20,
+                "cached_input_price_per_1m": 0.006}],
+"prompt_tiers": [{"above_input_tokens": 200000, "input_price_per_1m": 4.0,
+                  "output_price_per_1m": 18.0, "cached_input_price_per_1m": 0.40}]
+```
+
+- **Absolute prices, never multipliers.** A band states the rates the provider
+  publishes and a human verifies; a multiplier would be a derived number nobody
+  checks. The listing only *describes* a band as "2x" when its prices are an exact
+  multiple of base.
+- **Time bands:** `days` are UTC weekdays (`"mon"`..`"sun"` or 0–6, Monday = 0);
+  `[start_utc, end_utc)`, start inclusive, end exclusive, `HH:MM` UTC with `"24:00"`
+  allowed as an end. **A band never crosses midnight**: write two (22:00–24:00 Sun,
+  00:00–02:00 Mon). This keeps "which weekday?" unambiguous (always the UTC weekday
+  of the instant). `name` is optional (default `peak`) and is what responses report.
+- **Prompt tiers:** strictly ascending `above_input_tokens`. **Boundary: strictly
+  greater.** The highest tier whose threshold the prompt's input tokens *exceed*
+  applies; a prompt of exactly N tokens pays the lower rate. Google's and
+  Anthropic's long-context rates are stated for prompts *over* 200K tokens, which is
+  what `above` encodes; a provider documenting "≥ N" is written as N − 1 (to be
+  confirmed per provider with the research reports in SC4b). Input tokens are the
+  whole prompt, cached included, and the tier prices the **whole request** (input,
+  cached and output), as those providers bill it, not just the tokens above N.
+- **Combination rule: one kind per model.** A model may carry `time_bands` **or**
+  `prompt_tiers`; both is a validation error. No provider found so far publishes a
+  price per (time band, prompt tier) cell, and combining two absolute price sets
+  (time band wins? max? product of multipliers?) would be guessing. A combined form
+  can be added when a provider needs one.
+- **Cache rule:** a band's `cached_input_price_per_1m` applies when given. When a
+  band omits it, cached tokens in that band are billed at **the band's input rate**,
+  even if the base prices have a cache rate. Scaling the base cache rate would
+  invent an unverified number; falling back to the band's input rate never makes a
+  model look cheaper than it is (same principle as S3's no-cache fallback).
+  `cache_supported` reflects the rates actually applied.
+- **Validation (loud, `PriceTableError` at load):** overlapping time bands (same day,
+  intersecting windows; adjacent windows are fine); unsorted or duplicate
+  thresholds; negative, non-finite or boolean prices (now also checked for base and
+  base cache prices, previously unchecked for NaN/inf/cache); bad `HH:MM`; an end at
+  or before its start; bad or repeated days; empty lists; unknown keys; missing
+  prices; both kinds on one model.
+
+**Engine and clock.** `pricing.now()` is the only clock read for pricing (UTC);
+`pricing.resolve_now(at)` converts an explicit instant (naive = UTC). `ModelConfig`
+gains `time_bands`/`prompt_tiers` and `rates_for(input_tokens, now)`;
+`CostEstimate.compute(..., now=None)` prices with the selected rates and records
+`price_band` (`bands.PriceBand`, `{"time", "prompt_tier_above"}`, null = base on that
+axis). `estimate_all_providers` and `route(..., now=None)` resolve the clock **once**
+so a band can't change mid-ranking; `RoutingDecision.priced_at` keeps the instant.
+Tests replace `pricing.now` or pass `now=`; no other `datetime.now()` decides a price.
+
+**Where it applies:**
+- *Routing estimates*: band at request time, estimated input tokens.
+- *Actual cost (ST4)*: `route_completion` captures `now` once at request start and
+  passes the same instant to `route`, `_price_at` and `_actual_savings`, so the
+  estimate and the actual bill use the **same time band** even if a band starts
+  while the provider answers. The prompt tier follows the **actual** input tokens
+  (what the provider bills), so it can differ from the estimate when the count does.
+- *Savings*: estimated (router) and actual baselines are priced at the same instant
+  and token counts as the winner, so a band applies to both sides alike.
+- *Responses* (existing keys kept): every estimate's `price_band`;
+  `arbitrage_estimate_cost` adds `priced_at`; `route_completion` adds
+  `cost.price_band` and `cost.priced_at`; `arbitrage_provider_status` adds a banded
+  model's `time_bands`/`prompt_tiers` and `price_band: {time, at}` (status has no
+  token count, so no prompt tier); `arbitrage_get_pricing` adds a "Price bands" note
+  for a tier where any model has bands (nothing otherwise). `RoutingDecision.to_dict`
+  does not carry `priced_at`, so two routings of one request still compare equal.
+- *Pricing server*: `pricing_get` (`price_per_1m_usd`) and `pricing_list` rows add
+  the normalised bands (day names, `HH:MM`) when present.
+- *Listing*: a "Price bands" block under the table, e.g. "Cheap cheap-fast (fast): 2x
+  01:00–04:00, 06:00–10:00 UTC Mon–Fri" or "above 200K tokens: 4.00/18.00/0.40"; the
+  winners sentence is computed at base prices (time bands stripped) so the listing
+  does not depend on the hour it was generated, and says so when bands exist. A
+  table without bands renders byte-identically.
+- *Drift engine (SC7)*: compares **base prices only**; bands are not drift-checked
+  because the OpenRouter feed carries one price per model. Proposals
+  (`propose_updated_table`, `apply_significant`) deep-copy and change only the named
+  base field, so bands are preserved byte-for-byte; the fingerprint covers base
+  changes only, so it is unchanged for every table (with or without bands) and
+  closed drift PRs don't reopen. When a significant change hits a banded model, the
+  SLA report gains `banded_models` and the PR checklist a "re-check its bands" line;
+  both are absent for band-free tables, so today's reports are unchanged.
+- *Price history*: **band changes are explicitly ignored**. An entry is one scalar
+  old → new per field; a band list has no single number. Base-price changes on a
+  banded model are recorded as before; git history of prices.json records bands.
+  The observed signal (SP1d) still emits base table prices, so `observed_validation`
+  compares like with like.
+
+**Context-window eligibility (scope addition).** The router never compared a request
+with `context_window`: a 250K-token prompt routed to Groq openai/gpt-oss-20b (131072),
+which rejects it with a non-transient 400, so the request failed without failover.
+Now `route()` excludes a (provider, model) when input tokens + reserved output >
+`context_window` (exactly at the window fits; no or zero window = eligible).
+Reserved output is `max_tokens` in `route_completion` (the cap providers check, via
+`route(reserve_output_tokens=...)`), `output_tokens` in `estimate_cost`;
+`get_pricing` lists too-small models in a note and skips them for "Cheapest (your
+keys)". The check is per model (other models of the provider stay eligible) and runs
+after the provider-level reasons, which win. Rows follow SC3a's one row per
+(provider, reason): the reason names the window ("prompt exceeds context window
+(N tokens incl. R reserved for output > W)"), so models sharing a window share a row
+with `model_ids`.
+
+**Shipped table — snapshot.** Both fixtures are byte-identical. Price bands change
+nothing: `test_shipped_table_prices_and_routes_identically_at_any_clock` re-runs the
+432-case grid at six fixed instants (weekday 02:30, 04:00, 06:00, 09:59, 15:00 and
+Saturday 02:30) against the SC3b fixture and checks every estimate reports base
+prices; `test_shipped_table_has_no_price_bands` pins that prices.json has none. **The
+context check does change routing for prompts that don't fit, by design**, so the
+fixtures are compared on the shipped table with every window lifted
+(`unlimited_windows`), which pins pricing, ranking and savings as untouched, and
+`test_context_window_changes_only_what_cannot_fit` checks every case of the real
+table against that: identical estimates, eligible entries = old entries minus the
+models too small, winner = the first of them, every new exclusion a context row
+naming only models that can't fit. **68 of 432 cases change**, all at 200000/500 or
+20/50000 (Groq 131072, qwen-plus 131072, qwen-max 32000 can't fit; the snapshot's
+volumes are *not* all under every window, contrary to the brief's expectation): 31
+winner changes (Groq gpt-oss no longer wins a 200K prompt; e.g. tier_fast goes to
+claude-haiku-5-5, balanced to gemini-3.1-flash-lite or deepseek-flash, powerful to
+mistral-large-latest or deepseek-v4-pro; 18 Groq-only or cn-only callers now get no
+eligible provider) and 24 savings changes. Every 1000/500 case is identical, so the
+listing's headline winners and the SC3b headline savings are unchanged. Not
+regenerated.
+
+**Tests:** `tests/test_price_bands.py` (synthetic tables only; 85 tests): peak vs
+off-peak at fixed clocks incl. both window edges, the gap, Friday close, Saturday and
+Sunday; time-zone conversion and naive = UTC; clock injection; named bands across
+midnight as two bands; peak flipping the winner and the savings baseline priced at
+peak; prompt-tier boundary (exactly N = base, N+1 = tier, highest tier wins, cached
+tokens count, whole request priced); a long prompt flipping the winner; cache with a
+band rate, without one (band input rate, never the base discount), and the top
+tier's; one instant per ranking; 37 validation cases plus a load-time failure;
+context window (skip to the same provider's next model, all too small, shared rows,
+provider-level reason first, exact boundary, `max_tokens` reserve); end to end over
+`httpx.MockTransport`: a clock that moves after request start still yields the peak
+band for actual cost and savings, actual prompt tier from actual tokens, route
+reserving `max_tokens`, no eligible provider with the reason; estimate_cost,
+get_pricing, provider_status, pricing_get/list; listing lines and band-free render;
+drift check base-only, proposal preserving bands byte-for-byte, fingerprint equal to
+the band-free table's, checklist line; price history ignoring band changes. Existing
+tests adjusted only where a synthetic request exceeded its own synthetic window
+(`test_route_completion._set_prices` 1M-token cases, one SC3a cache test). CI
+coverage now includes `bands`.
+
+**Deferred:** region/jurisdiction pricing (SC6); band data (SC4b, owner-verified,
+with each provider's documented boundary); a combined time × prompt-size form (no
+provider needs it yet); drift-checking bands (no feed carries them); recording band
+changes in price history; cache-write surcharges (unchanged).
+
 ### SC7 follow-up — DeepSeek drift check manual (2026-12-08)
 
 **Trigger:** the daily drift job flagged 9 significant DeepSeek changes (e.g.
@@ -1105,6 +1267,14 @@ the two forces that fight each other; this sequence resolves them.
   already reports these variations tells us which are worth modelling, rather than
   hand-encoding time-of-day/region tables that then go stale. Depends on SC2;
   natural sibling of SC3.
+  **Part (a) done (SC4a, see Active):** schema and engine for time-of-day
+  (`time_bands`) and prompt-size (`prompt_tiers`) bands, absolute prices, one kind
+  per model, applied to routing, actual cost and savings at one captured instant;
+  plus context-window eligibility. No band data. **Next, SC4b:** add owner-verified
+  bands only where the threshold-gated rule holds (DeepSeek 2x peak; long-context
+  cliffs on the flagships; Qwen 3.7 Flash tiers, which also unblocks adding it).
+  **Region / jurisdiction moves to SC6** (deferred); OpenRouter has no band data, so
+  bands stay human-verified.
 
 - **SC5 — Caller price overrides (BYO cheaper price).** BYOK already lets a caller
   bring their own *key*; SC5 lets them bring their own *price*. An optional
