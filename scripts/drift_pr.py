@@ -25,6 +25,12 @@ Behaviour by drift_check exit code:
           prices.json, force-push the branch (automation-owned; leased on the
           tip just inspected, and nothing else is ever force-pushed), then open
           a PR or edit the open one's body.
+      If `gh pr create` / `gh pr edit` fails (e.g. "GitHub Actions is not
+      permitted to create or approve pull requests"), open ONE fallback issue
+      labelled `price-drift` with the drift Markdown and a note on the cause,
+      deduped by fingerprint (same fingerprint: nothing; new one: body edited),
+      and exit 1 so the job stays red. A later run that opens or updates the PR
+      closes the fallback issue with a link to it.
    0  no significant drift: if a drift PR is open, comment once per PR that the
       drift has cleared. The PR stays open for a human.
    2  invalid table or the feed failed everywhere: still open/update the expiry
@@ -32,9 +38,12 @@ Behaviour by drift_check exit code:
       expiry), open no PR, and exit 1 so the job fails.
  other (1, unexpected): exit 1, nothing is opened.
 
-When the JSON says `expiry_warning`, one issue labelled `price-expiry` titled
-"Price table expires on <expires_on>" is opened, or its body updated on a real
-change; open price-expiry issues for other dates are closed with a comment.
+Expiry handling runs after the drift/clear step on exits 0, 2 and 10, whether
+that step succeeded, failed or was skipped (a failing PR step must never hide
+the expiry warning). When the JSON says `expiry_warning`, one issue labelled
+`price-expiry` titled "Price table expires on <expires_on>" is opened, or its
+body updated on a real change; open price-expiry issues for other dates are
+closed with a comment.
 
 Untrusted text (the Markdown body) is always passed with --body-file, and every
 command is an argv list (no shell). Tokens are read by gh from GH_TOKEN; this
@@ -70,6 +79,11 @@ CLEARED_MARKER = "<!-- sc7-drift-cleared -->"
 NEWER_DRIFT_MARKER = "<!-- sc7-newer-drift: {} -->"
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 EXPIRY_TITLE = "Price table expires on {}"
+FALLBACK_TITLE = "Price drift found, but the workflow can't open the drift PR"
+FALLBACK_MARKER = "<!-- sc7-pr-fallback -->"
+PERMISSION_ERR = "not permitted to create or approve pull requests"
+# Token shapes gh/GitHub use; scrubbed from any error text we repeat.
+TOKEN_RE = re.compile(r"\b(gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)|(x-access-token:)[^@\s]+")
 
 
 @dataclass
@@ -284,15 +298,99 @@ def handle_drift(ctx: Ctx, report: dict, md: str, proposal_path: Path, base: str
 
     ensure_labels(ctx, PR_LABELS)
     title = f"Price drift: {n} significant change(s) need human verification"
-    body = ctx.body_file(pr_body(md, fingerprint))
+    body_md = pr_body(md, fingerprint)
+    body = ctx.body_file(body_md)
     if pr:
-        ctx.run(["gh", "pr", "edit", str(pr["number"]), "--title", title, "--body-file", body,
-                 *[a for l in PR_LABELS for a in ("--add-label", l)]])
-        print(f"Updated drift PR #{pr['number']} (fingerprint {fingerprint[:12]}).")
+        res = ctx.run(["gh", "pr", "edit", str(pr["number"]), "--title", title, "--body-file", body,
+                       *[a for l in PR_LABELS for a in ("--add-label", l)]], check=False)
+        url = pr.get("url") or f"#{pr['number']}"
+        done = f"Updated drift PR #{pr['number']} (fingerprint {fingerprint[:12]})."
     else:
-        ctx.run(["gh", "pr", "create", "--base", base, "--head", BRANCH, "--title", title,
-                 "--body-file", body, *[a for l in PR_LABELS for a in ("--label", l)]])
-        print(f"Opened drift PR (fingerprint {fingerprint[:12]}).")
+        res = ctx.run(["gh", "pr", "create", "--base", base, "--head", BRANCH, "--title", title,
+                       "--body-file", body, *[a for l in PR_LABELS for a in ("--label", l)]],
+                      check=False)
+        url = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else "the new drift PR"
+        done = f"Opened drift PR {url} (fingerprint {fingerprint[:12]})."
+    if res.returncode != 0:
+        # The proposal is already pushed; tell a human through an issue instead.
+        first = first_error_line(res.stderr or res.stdout)
+        open_fallback_issue(ctx, body_md, fingerprint, first)
+        raise HelperError(f"drift PR step failed: {first} (see the `price-drift` fallback "
+                          "issue instead)")
+    print(done)
+    close_fallback_issues(ctx, url)
+
+
+# ── fallback issue (the workflow may not create PRs) ─────────────────────────
+
+def redact(text: str) -> str:
+    return TOKEN_RE.sub(lambda m: (m.group(2) or "") + "[redacted]", text)
+
+
+def first_error_line(text: str | None) -> str:
+    line = next((l.strip() for l in (text or "").splitlines() if l.strip()), "no error output")
+    return redact(line)[:300]
+
+
+def fallback_issues(ctx: Ctx) -> list[dict]:
+    """Open issues labelled price-drift that this automation opened as a fallback."""
+    issues = ctx.run_json(["gh", "issue", "list", "--label", "price-drift", "--state", "open",
+                           "--json", "number,title,body,url", "--limit", "100"]) or []
+    return [i for i in issues if FALLBACK_MARKER in (i.get("body") or "")]
+
+
+def _fallback_body(drift_md: str, error_line: str) -> str:
+    if PERMISSION_ERR in error_line.lower():
+        cause = (
+            "**Cause:** GitHub Actions is not allowed to create pull requests in this "
+            "repository. To fix it, enable Settings → Actions → General → Workflow "
+            "permissions → **\"Allow GitHub Actions to create and approve pull requests\"**. "
+            "The next daily run (or Actions → \"Daily price-drift check\" → Run workflow) then "
+            "opens the drift PR and closes this issue. A human still verifies and merges it."
+        )
+    else:
+        safe = error_line.replace("`", "'")
+        cause = (
+            "**Cause unknown.** `gh pr` failed with:\n\n"
+            f"    {safe}\n\n"
+            "Check the workflow run's log. The next run that opens the drift PR closes this issue."
+        )
+    return (
+        f"{FALLBACK_MARKER}\n"
+        "> The daily drift check found significant drift, but the workflow could not open "
+        "or update the drift PR.\n\n"
+        f"{cause}\n\n"
+        f"The proposed prices.json is on branch `{BRANCH}` (pushed by this run). Its numbers "
+        "come from the OpenRouter feed and are **not verified**; a human must check each one "
+        "on the provider's pricing page before any of it is merged.\n\n"
+        "---\n\n"
+        f"{drift_md}"
+    )
+
+
+def open_fallback_issue(ctx: Ctx, drift_md: str, fingerprint: str, error_line: str) -> None:
+    issues = fallback_issues(ctx)
+    for issue in issues:
+        if fingerprint_in(issue.get("body")) == fingerprint:
+            print(f"Fallback issue #{issue['number']} already carries fingerprint "
+                  f"{fingerprint[:12]}; not touching it.")
+            return
+    body = ctx.body_file(_fallback_body(drift_md, error_line))
+    if issues:
+        ctx.run(["gh", "issue", "edit", str(issues[0]["number"]), "--title", FALLBACK_TITLE,
+                 "--body-file", body])
+        print(f"Updated fallback issue #{issues[0]['number']} (fingerprint {fingerprint[:12]}).")
+        return
+    ctx.run(["gh", "issue", "create", "--title", FALLBACK_TITLE, "--body-file", body,
+             "--label", "price-drift"])
+    print(f"Opened fallback issue: {FALLBACK_TITLE}.")
+
+
+def close_fallback_issues(ctx: Ctx, pr_url: str) -> None:
+    for issue in fallback_issues(ctx):
+        ctx.run(["gh", "issue", "close", str(issue["number"]), "--comment",
+                 f"The drift PR is now open: {pr_url}. Closing this fallback issue."])
+        print(f"Closed fallback issue #{issue['number']}.")
 
 
 # ── exit 0 ───────────────────────────────────────────────────────────────────
@@ -365,6 +463,10 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
     args = ap.parse_args(argv)
 
     code = args.exit_code
+    if code not in (0, 2, 10):
+        print(f"::error::drift check failed unexpectedly (exit {code}). No PR or issue was opened.")
+        return 1
+
     if code == 2:
         print("::error::drift check exit 2: the price table is invalid or the feed failed for every "
               "provider. No drift PR was opened.")
@@ -376,13 +478,7 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
             report = None
         if isinstance(report, dict) and report.get("expires_on"):
             with tempfile.TemporaryDirectory() as tmp:
-                try:
-                    handle_expiry(Ctx(runner or subprocess_runner, args.repo_dir, tmp), report)
-                except HelperError as exc:
-                    print(f"::error::{exc}")
-        return 1
-    if code not in (0, 10):
-        print(f"::error::drift check failed unexpectedly (exit {code}). No PR or issue was opened.")
+                run_expiry(Ctx(runner or subprocess_runner, args.repo_dir, tmp), report)
         return 1
 
     try:
@@ -392,21 +488,36 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
         print(f"::error::cannot read drift check output: {exc}")
         return 1
 
+    status = 0
     with tempfile.TemporaryDirectory() as tmp:
         ctx = Ctx(runner or subprocess_runner, args.repo_dir, tmp)
         try:
-            if code == 10:
-                handle_drift(ctx, report, md, Path(args.proposal), args.base)
-            else:
-                handle_clear(ctx, report)
-            handle_expiry(ctx, report)
-        except BaseMoved as exc:
-            print(f"::notice::{exc}")
-            return 0
-        except HelperError as exc:
-            print(f"::error::{exc}")
-            return 1
-    return 0
+            try:
+                if code == 10:
+                    handle_drift(ctx, report, md, Path(args.proposal), args.base)
+                else:
+                    handle_clear(ctx, report)
+            except BaseMoved as exc:
+                print(f"::notice::{exc}")
+            except HelperError as exc:
+                print(f"::error::{exc}")
+                status = 1
+        finally:
+            # Always, whether the drift/clear step succeeded, failed or was skipped:
+            # a failing PR step must never hide the expiry warning.
+            if not run_expiry(ctx, report):
+                status = 1
+    return status
+
+
+def run_expiry(ctx: Ctx, report: dict) -> bool:
+    """handle_expiry, reporting (not raising) a gh failure. False if it failed."""
+    try:
+        handle_expiry(ctx, report)
+    except HelperError as exc:
+        print(f"::error::expiry handling failed: {exc}")
+        return False
+    return True
 
 
 if __name__ == "__main__":

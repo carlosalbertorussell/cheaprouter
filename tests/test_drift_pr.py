@@ -30,7 +30,8 @@ SHA_BRANCH = "2" * 40    # tip of origin/automation/price-drift
 
 class FakeRunner:
     def __init__(self, prs=None, comments=None, issues=None, labels=None, diff_rc=1,
-                 base_sha=SHA_START, branch_authors=None):
+                 base_sha=SHA_START, branch_authors=None, drift_issues=None, pr_error=None,
+                 pr_url="https://github.com/o/r/pull/12"):
         self.calls: list[list[str]] = []
         self.files: dict[int, str] = {}  # call index -> --body-file / -F content
         # gh pr list --state all: PRs without an explicit state are open.
@@ -41,6 +42,9 @@ class FakeRunner:
         self.diff_rc = diff_rc
         self.base_sha = base_sha            # origin/<base> after the fetch
         self.branch_authors = branch_authors if branch_authors is not None else [BOT_EMAIL]
+        self.drift_issues = drift_issues or []  # open issues labelled price-drift
+        self.pr_error = pr_error                # stderr of a failing gh pr create/edit
+        self.pr_url = pr_url                    # stdout of a successful gh pr create
 
     def __call__(self, cmd, cwd=None):
         cmd = list(cmd)
@@ -55,7 +59,13 @@ class FakeRunner:
         if head == ("gh", "pr", "view"):
             return drift_pr.Result(0, json.dumps({"comments": self.comments}))
         if head == ("gh", "issue", "list"):
-            return drift_pr.Result(0, json.dumps(self.issues))
+            label = cmd[cmd.index("--label") + 1] if "--label" in cmd else None
+            return drift_pr.Result(0, json.dumps(self.drift_issues if label == "price-drift"
+                                                 else self.issues))
+        if head in (("gh", "pr", "create"), ("gh", "pr", "edit")):
+            if self.pr_error is not None:
+                return drift_pr.Result(1, "", self.pr_error)
+            return drift_pr.Result(0, self.pr_url + "\n" if head[2] == "create" else "")
         if head == ("gh", "label", "list"):
             return drift_pr.Result(0, json.dumps([{"name": n} for n in self.labels]))
         if head == ("gh", "repo", "view"):
@@ -249,7 +259,9 @@ def test_drift_skips_when_base_moved_since_checkout(env, capsys):
     before = (env.repo / "prices.json").read_text()
     assert env(10, r, expiry_warning=True) == 0
     assert r.find("git", "checkout") == [] and r.find("git", "push") == []
-    assert r.find("gh", "pr", "create") == [] and r.find("gh", "issue", "create") == []
+    assert r.find("gh", "pr", "create") == []
+    # The drift step was skipped, but the expiry warning still runs (2026-12-08 fix).
+    assert [c[c.index("--label") + 1] for c in r.find("gh", "issue", "create")] == ["price-expiry"]
     assert (env.repo / "prices.json").read_text() == before
     out = capsys.readouterr().out
     assert "moved" in out and "next run" in out
@@ -550,8 +562,15 @@ def test_helper_source_has_no_merge_or_shell():
     src = (REPO / "scripts" / "drift_pr.py").read_text()
     code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
     code = re.sub(r'"""[\s\S]*?"""', "", code)
-    for bad in ('"merge"', "--auto", "approve", "shell=True", "os.system"):
+    for bad in ('"merge"', "--auto", "shell=True", "os.system"):
         assert bad not in code, bad
+    # "approve" appears only inside the GitHub setting's name and its error text
+    # (the fallback issue quotes them); never as a gh argument or subcommand.
+    for bad in ('"approve"', '"--approve"', '"review"'):
+        assert bad not in code, bad
+    rest = code.replace("create or approve pull requests", "").replace(
+        "create and approve pull requests", "")
+    assert "approve" not in rest
 
 
 # ── workflow file ────────────────────────────────────────────────────────────
@@ -669,3 +688,179 @@ def test_empty_base_branch_falls_back_to_gh(env):
                           "--repo-dir", str(env.repo), "--base", ""], runner=r) == 0
     assert r.find("gh", "repo", "view")
     assert ["git", "checkout", "-B", "automation/price-drift", "origin/main"] in r.calls
+
+
+# ── PR step fails: fallback issue, expiry always runs (production fix 2026-12-08) ──
+
+PERM_ERR = ("pull request create failed: GraphQL: GitHub Actions is not permitted to create "
+            "or approve pull requests (createPullRequest)\n")
+
+
+def _issue_creates(r, label):
+    return [c for c in r.find("gh", "issue", "create") if c[c.index("--label") + 1] == label]
+
+
+def _fallback_issue(fp, number=5):
+    return {"number": number, "title": drift_pr.FALLBACK_TITLE, "url": f"https://x/issues/{number}",
+            "body": f"{drift_pr.FALLBACK_MARKER}\nnote\n\n<!-- sc7-fingerprint: {fp} -->\n"}
+
+
+def test_pr_permission_failure_opens_fallback_issue_and_still_handles_expiry(env, capsys):
+    r = FakeRunner(pr_error=PERM_ERR, labels=["price-drift", "needs-human-verification"])
+    assert env(10, r, expiry_warning=True) == 1          # the job stays red
+    assert len(r.find("gh", "pr", "create")) == 1
+    assert len(r.find("git", "push")) == 1               # the proposal was pushed first
+    fallback = _issue_creates(r, "price-drift")
+    assert len(fallback) == 1
+    c = fallback[0]
+    assert c[c.index("--title") + 1] == drift_pr.FALLBACK_TITLE
+    assert "--body-file" in c and "--body" not in c
+    body = r.files[r.calls.index(c)]
+    assert drift_pr.FALLBACK_MARKER in body
+    assert "Settings → Actions → General → Workflow permissions" in body
+    assert "Allow GitHub Actions to create and approve pull requests" in body
+    assert "`automation/price-drift`" in body
+    assert "## Price drift" in body and "`$(rm -rf /)` \"quoted\"" in body   # the drift Markdown
+    assert drift_pr.fingerprint_in(body) == FP_NEW
+    assert body.index("Allow GitHub Actions") < body.index("## Price drift")  # note on top
+    assert "unknown" not in body.lower()
+    # Expiry handling still ran after the PR step failed.
+    expiry = _issue_creates(r, "price-expiry")
+    assert len(expiry) == 1
+    assert r.calls.index(fallback[0]) < r.calls.index(expiry[0])
+    out = capsys.readouterr().out
+    assert "::error::" in out and "not permitted" in out
+    _no_merge(r)
+
+
+def test_pr_permission_failure_same_fingerprint_is_not_duplicated(env):
+    r = FakeRunner(pr_error=PERM_ERR, drift_issues=[_fallback_issue(FP_NEW)])
+    assert env(10, r) == 1
+    assert r.find("gh", "issue", "create") == []
+    assert r.find("gh", "issue", "edit") == []
+    assert r.find("gh", "issue", "close") == []
+
+
+def test_pr_permission_failure_new_fingerprint_edits_the_issue(env):
+    r = FakeRunner(pr_error=PERM_ERR, drift_issues=[_fallback_issue(FP_OLD)])
+    assert env(10, r) == 1
+    assert r.find("gh", "issue", "create") == []
+    edits = r.find("gh", "issue", "edit")
+    assert len(edits) == 1 and edits[0][3] == "5" and "--body-file" in edits[0]
+    body = r.files[r.calls.index(edits[0])]
+    assert drift_pr.fingerprint_in(body) == FP_NEW and drift_pr.FALLBACK_MARKER in body
+
+
+def test_pr_edit_failure_also_falls_back(env):
+    r = FakeRunner(pr_error=PERM_ERR,
+                   prs=[{"number": 7, "url": "u", "body": f"<!-- sc7-fingerprint: {FP_OLD} -->"}])
+    assert env(10, r) == 1
+    assert len(r.find("gh", "pr", "edit")) == 1
+    assert len(_issue_creates(r, "price-drift")) == 1
+
+
+def test_later_successful_pr_closes_the_fallback_issue(env):
+    r = FakeRunner(drift_issues=[_fallback_issue(FP_OLD)],
+                   labels=["price-drift", "needs-human-verification"])
+    assert env(10, r) == 0
+    closes = r.find("gh", "issue", "close")
+    assert len(closes) == 1 and closes[0][3] == "5" and "--comment" in closes[0]
+    assert "https://github.com/o/r/pull/12" in closes[0][closes[0].index("--comment") + 1]
+    assert r.find("gh", "issue", "create") == [] and r.find("gh", "issue", "edit") == []
+    _no_merge(r)
+
+
+def test_successful_pr_edit_closes_the_fallback_issue_with_its_url(env):
+    r = FakeRunner(drift_issues=[_fallback_issue(FP_OLD)],
+                   prs=[{"number": 7, "url": "https://x/pull/7",
+                         "body": f"<!-- sc7-fingerprint: {FP_OLD} -->"}])
+    assert env(10, r) == 0
+    closes = r.find("gh", "issue", "close")
+    assert len(closes) == 1 and "https://x/pull/7" in closes[0][closes[0].index("--comment") + 1]
+
+
+def test_successful_pr_leaves_unrelated_price_drift_issues_alone(env):
+    other = {"number": 9, "title": "human note", "body": "about drift", "url": "u"}
+    r = FakeRunner(drift_issues=[other])
+    assert env(10, r) == 0
+    assert r.find("gh", "issue", "close") == []
+
+
+def test_unknown_pr_failure_opens_fallback_issue_with_first_line_and_no_token(env, capsys):
+    err = ("HTTP 502: bad gateway (token ghs_ABCDEF1234567890abcdef github_pat_11AAAA_bbbb)\n"
+           "second line with details\n")
+    r = FakeRunner(pr_error=err)
+    assert env(10, r, expiry_warning=True) == 1
+    fallback = _issue_creates(r, "price-drift")
+    assert len(fallback) == 1
+    body = r.files[r.calls.index(fallback[0])]
+    assert "unknown" in body.lower()
+    assert "HTTP 502: bad gateway" in body
+    assert "second line" not in body
+    assert "ghs_ABCDEF" not in body and "github_pat_11" not in body
+    assert "`automation/price-drift`" in body
+    assert drift_pr.fingerprint_in(body) == FP_NEW
+    assert not any("ghs_ABCDEF" in a for c in r.calls for a in c)
+    assert len(_issue_creates(r, "price-expiry")) == 1
+    assert "ghs_ABCDEF" not in capsys.readouterr().out
+
+
+def test_fallback_issue_failure_still_runs_expiry(env):
+    class Failing(FakeRunner):
+        def __call__(self, cmd, cwd=None):
+            res = super().__call__(cmd, cwd)
+            if cmd[:3] == ["gh", "issue", "create"] and "price-drift" in cmd:
+                return drift_pr.Result(1, "", "issues down")
+            return res
+    r = Failing(pr_error=PERM_ERR)
+    assert env(10, r, expiry_warning=True) == 1
+    assert len(_issue_creates(r, "price-expiry")) == 1
+
+
+@pytest.mark.parametrize("failure", ["push", "fingerprint", "pr_permission", "pr_unknown"])
+def test_expiry_runs_when_the_drift_step_fails(env, failure):
+    class Failing(FakeRunner):
+        def __call__(self, cmd, cwd=None):
+            res = super().__call__(cmd, cwd)
+            if failure == "push" and cmd[:2] == ["git", "push"]:
+                return drift_pr.Result(1, "", "rejected")
+            return res
+    pr_error = {"pr_permission": PERM_ERR, "pr_unknown": "boom"}.get(failure)
+    r = Failing(pr_error=pr_error)
+    fp = "" if failure == "fingerprint" else FP_NEW
+    assert env(10, r, expiry_warning=True, fingerprint=fp) == 1
+    assert len(_issue_creates(r, "price-expiry")) == 1
+    if failure == "push":
+        assert r.find("gh", "pr", "create") == [] and _issue_creates(r, "price-drift") == []
+
+
+def test_expiry_runs_even_on_an_unexpected_exception(env):
+    env.proposal.write_text("{not json")
+    r = FakeRunner()
+    with pytest.raises(ValueError):
+        env(10, r, expiry_warning=True)
+    assert len(_issue_creates(r, "price-expiry")) == 1
+
+
+@pytest.mark.parametrize("code", [0, 10])
+def test_expiry_failure_after_a_good_drift_step_fails_the_job(env, code, capsys):
+    class Failing(FakeRunner):
+        def __call__(self, cmd, cwd=None):
+            res = super().__call__(cmd, cwd)
+            return drift_pr.Result(1, "", "gh down") if cmd[:3] == ["gh", "issue", "create"] else res
+    r = Failing()
+    assert env(code, r, expiry_warning=True) == 1
+    assert "expiry handling failed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("code", [0, 2, 10])
+def test_expiry_runs_on_every_handled_exit_code(env, code):
+    r = FakeRunner()
+    expected = 1 if code == 2 else 0
+    assert env(code, r, expiry_warning=True) == expected
+    assert len(_issue_creates(r, "price-expiry")) == 1
+
+
+def test_workflow_comment_mentions_the_fallback_issue():
+    text = WF.read_text()
+    assert "fallback issue" in text.lower() and "expiry" in text.lower()
