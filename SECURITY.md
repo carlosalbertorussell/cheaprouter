@@ -72,6 +72,16 @@ Alternatively, email the maintainer directly. The address is in the GitHub profi
 
 This project follows coordinated disclosure. Please give reasonable time for a fix before any public disclosure. Credit will be given to reporters in the release notes unless anonymity is requested.
 
+## Dependency Advisories
+
+CI runs `pip-audit -r requirements.txt` (job `dependency-audit`) on every push and
+pull request to `main`, so a dependency with a known advisory fails the build.
+
+- **2026-12-08 — MCP SDK DoS (GHSA-84m7-p3x7-pcfv / CVE-2026-59951).** `mcp` before
+  1.30.0 allowed unbounded StreamableHTTP session accumulation (resource exhaustion).
+  Fixed by requiring `mcp>=1.30.0`. Deployments built before that change should be
+  rebuilt.
+
 ## Known Non-Issues
 
 The following are by design and not considered vulnerabilities:
