@@ -233,6 +233,11 @@ def _excluded_rows(rows: list[tuple[CostEstimate, str]]) -> list[dict]:
     return out
 
 
+# Exclusion reasons callers classify (server.py's "no eligible providers" message).
+NO_KEY_REASON = "no API key provided for this provider"
+CONTEXT_WINDOW_REASON = "prompt exceeds context window"
+
+
 def context_window_reason(context_window: Optional[int], input_tokens: int,
                           reserve_output_tokens: int) -> Optional[str]:
     """SC4a context-window eligibility: a model is ineligible when the request's
@@ -245,7 +250,7 @@ def context_window_reason(context_window: Optional[int], input_tokens: int,
         return None
     need = input_tokens + max(0, reserve_output_tokens)
     if need > context_window:
-        return (f"prompt exceeds context window ({need:,} tokens incl. "
+        return (f"{CONTEXT_WINDOW_REASON} ({need:,} tokens incl. "
                 f"{max(0, reserve_output_tokens):,} reserved for output > {context_window:,})")
     return None
 
@@ -273,7 +278,7 @@ def _exclusion_reason(
 ) -> Optional[str]:
     """Return an exclusion reason string, or None if the provider is eligible."""
     if not est.is_configured:
-        return "no API key provided for this provider"
+        return NO_KEY_REASON
     if est.provider_id in excluded_ids:
         return "explicitly excluded by caller"
     if est.region in GLOBALLY_BLOCKED_REGIONS:

@@ -50,7 +50,7 @@ from pricing import (CostEstimate, compute_savings, estimate_all_providers, form
                      resolve_now)
 from bands import bands_view
 from pricing_table import price_table_status, is_stale, age_days, _allow_stale, VERIFIED_AT, MAX_AGE_DAYS
-from router import context_window_reason, route
+from router import CONTEXT_WINDOW_REASON, NO_KEY_REASON, context_window_reason, route
 from health import provider_health
 from client import (call_provider, is_model_unavailable_error, is_transient_error,
                     stream_provider, stream_supported, CompletionResult)
@@ -346,23 +346,29 @@ async def arbitrage_get_pricing(params: GetPricingInput) -> str:
 
     Returns:
         str: Markdown table sorted cheapest first, plus a cost spread summary.
+             Models whose context window can't hold input_tokens + output_tokens
+             are listed last, marked "⛔ too small", and never named cheapest.
     """
     now = resolve_now()   # one instant for the whole table (SC4a)
     estimates = estimate_all_providers(PROVIDERS, params.tier, params.input_tokens, params.output_tokens, params.api_keys, params.cached_input_tokens, now=now)
-    table = format_pricing_table(estimates)
 
-    cheapest = estimates[0]
-    priciest = estimates[-1]
     # Context window (SC4a): a model too small for this request is still listed
-    # for comparison but can't be "cheapest (your keys)": routing excludes it.
+    # for comparison, after every model that fits and marked as too small, but
+    # no "cheapest" label applies to it: routing excludes it.
     too_small = {}
+    windows = {}
     for e in estimates:
         m = PROVIDERS[e.provider_id].model_for(params.tier, e.model_id)
         reason = context_window_reason(m.context_window, params.input_tokens, params.output_tokens)
         if reason:
             too_small[(e.provider_id, e.model_id)] = reason
-    configured = [e for e in estimates
-                  if e.is_configured and (e.provider_id, e.model_id) not in too_small]
+            windows[(e.provider_id, e.model_id)] = m.context_window
+    fits = [e for e in estimates if (e.provider_id, e.model_id) not in too_small]
+    estimates = fits + [e for e in estimates if (e.provider_id, e.model_id) in too_small]
+    table = format_pricing_table(estimates, too_small)
+    configured = [e for e in fits if e.is_configured]
+    keyed_too_small = [(e.provider_id, e.model_id) for e in estimates
+                       if e.is_configured and (e.provider_id, e.model_id) in too_small]
 
     lines = []
     pt = price_table_status()
@@ -381,13 +387,22 @@ async def arbitrage_get_pricing(params: GetPricingInput) -> str:
     if configured:
         cheapest_cfg = configured[0]
         lines.append(f"**Cheapest (your keys):** {cheapest_cfg.provider_name} (`{cheapest_cfg.model_id}`) — ${cheapest_cfg.total_cost_usd:.6f}")
+    elif keyed_too_small:
+        lines.append(
+            f"**No keyed model fits this request:** {_request_size(params.input_tokens, params.output_tokens)} "
+            f"exceeds the context window of every model you have keys for "
+            f"(largest: {max(windows[k] for k in keyed_too_small):,}).")
     else:
         lines.append("**No api_keys supplied** — pass your keys to see availability and get routing.")
-    lines.append(f"**Overall cheapest:** {cheapest.provider_name} — ${cheapest.total_cost_usd:.6f}")
-    lines.append(f"**Most expensive:** {priciest.provider_name} — ${priciest.total_cost_usd:.6f}")
-    if priciest.total_cost_usd > 0:
-        ratio = priciest.total_cost_usd / cheapest.total_cost_usd
-        lines.append(f"**Price spread:** {ratio:.1f}× between cheapest and most expensive")
+    if fits:
+        cheapest, priciest = fits[0], fits[-1]
+        lines.append(f"**Overall cheapest:** {cheapest.provider_name} (`{cheapest.model_id}`) — ${cheapest.total_cost_usd:.6f}")
+        lines.append(f"**Most expensive:** {priciest.provider_name} (`{priciest.model_id}`) — ${priciest.total_cost_usd:.6f}")
+        if priciest.total_cost_usd > 0 and cheapest.total_cost_usd > 0:
+            ratio = priciest.total_cost_usd / cheapest.total_cost_usd
+            lines.append(f"**Price spread:** {ratio:.1f}× between cheapest and most expensive")
+    else:
+        lines.append("**Overall cheapest:** none — no model's context window fits this request.")
     if too_small:
         lines += ["", "**Too small for this request** (routing excludes these):"]
         lines += [f"- {PROVIDERS[pid].name} `{mid}`: {reason}"
@@ -395,6 +410,35 @@ async def arbitrage_get_pricing(params: GetPricingInput) -> str:
     lines += _band_lines(params.tier, estimates, now)
 
     return "\n".join(lines)
+
+
+def _request_size(input_tokens: int, output_tokens: int) -> str:
+    return f"the request ({input_tokens:,} input + {output_tokens:,} output tokens)"
+
+
+def _no_eligible_error(excluded: list, tier: str, input_tokens: int,
+                       reserve_output_tokens: int, missing_keys_msg: str) -> str:
+    """The headline of a "no eligible providers" error (SC4a review). When no
+    keyed model was excluded for its context window, the reason is a missing
+    key (or a filter on the providers you have keys for): `missing_keys_msg`,
+    as before. When the context window is the only reason any keyed model was
+    excluded, say so and name the largest window; when filters excluded the
+    other keyed providers, say both. `excluded` always carries the details."""
+    ctx = [r for r in excluded if r["reason"].startswith(CONTEXT_WINDOW_REASON)]
+    if not ctx:
+        return missing_keys_msg
+    largest = max(PROVIDERS[r["provider_id"]].model_for(tier, mid).context_window or 0
+                  for r in ctx for mid in r.get("model_ids", [r["model_id"]]))
+    size = _request_size(input_tokens, reserve_output_tokens)
+    filtered = [r for r in excluded
+                if r not in ctx and r["reason"] != NO_KEY_REASON]
+    if not filtered:
+        return (f"No eligible providers: {size} exceeds the context window of every "
+                f"model you have keys for (largest: {largest:,}).")
+    return (f"No eligible providers: {size} exceeds the context window of every keyed "
+            f"model your filters left (largest: {largest:,}), and your other keyed "
+            f"providers were filtered out (excluded_providers, allowed_regions, "
+            f"latency_sensitive or a blocked region). See `excluded` for each reason.")
 
 
 def _band_lines(tier: str, estimates: list, now) -> list:
@@ -469,7 +513,9 @@ async def arbitrage_estimate_cost(params: EstimateCostInput) -> str:
 
     if not decision.winner:
         return json.dumps({
-            "error": "No eligible providers found. Check that you supplied api_keys for at least one provider. A hosted (HTTP) server never uses the operator's environment keys.",
+            "error": _no_eligible_error(
+                decision.excluded, params.tier, params.input_tokens, params.output_tokens,
+                "No eligible providers found. Check that you supplied api_keys for at least one provider. A hosted (HTTP) server never uses the operator's environment keys."),
             "excluded": decision.excluded,
             "known_providers": PROVIDER_IDS,
         }, indent=2)
@@ -558,7 +604,9 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
 
     if not decision.winner:
         return json.dumps({
-            "error": "No eligible providers found. Check that api_keys includes at least one valid provider key. A hosted (HTTP) server never uses the operator's environment keys.",
+            "error": _no_eligible_error(
+                decision.excluded, params.tier, estimated_input, params.max_tokens,
+                "No eligible providers found. Check that api_keys includes at least one valid provider key. A hosted (HTTP) server never uses the operator's environment keys."),
             "excluded": decision.excluded,
             "known_providers": PROVIDER_IDS,
         }, indent=2)

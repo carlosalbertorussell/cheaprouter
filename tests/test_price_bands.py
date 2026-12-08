@@ -736,3 +736,104 @@ def test_price_history_ignores_band_changes():
     out = ph.record_diff(old, new, provenance_tier="verified", backend=_Mem())
     assert [(e["model_id"], e["field"], e["old"], e["new"]) for e in out] == [
         ("cheap-fast", "output_price_per_1m", 0.4, 0.5)]
+
+
+# ─── review fixes: messages when only the context window excludes ─────────────
+
+def _ctx_error(inp, out):
+    return (f"No eligible providers: the request ({inp:,} input + {out:,} output tokens) "
+            f"exceeds the context window of every model you have keys for")
+
+
+def test_get_pricing_keys_supplied_but_every_keyed_model_too_small(env):
+    s = env.server
+    text = _run(s.arbitrage_get_pricing(s.GetPricingInput(
+        tier="tier_powerful", input_tokens=120_000, output_tokens=500, api_keys={"cheap": FAKE})))
+    assert "No api_keys supplied" not in text
+    assert ("**No keyed model fits this request:** the request (120,000 input + 500 output "
+            "tokens) exceeds the context window of every model you have keys for "
+            "(largest: 100,000).") in text
+    assert "Cheapest (your keys)" not in text
+    rows = [l for l in text.splitlines() if l.startswith("| ") and "`" in l]
+    # Eligible rows rank first; too-small rows follow, marked, never ✅ alone.
+    assert rows[0].startswith("| 1 | Steady |") and "`steady-big`" in rows[0]
+    assert rows[0].endswith("| ⚠️ no key |")
+    by = {r.split("`")[1]: r for r in rows}
+    assert by["cheap-max"].endswith("| ⛔ too small (✅ key) |")
+    assert by["steady-small"].endswith("| ⛔ too small (no key) |")
+    # The cheapest labels apply only to rows that fit: steady-small is cheaper
+    # but too small.
+    assert "**Overall cheapest:** Steady (`steady-big`) — $0.244000" in text
+    assert "**Most expensive:** Long (`long-max`) — $1.098000" in text
+
+
+def test_get_pricing_configured_cheapest_skips_too_small_rows(env):
+    s = env.server
+    text = _run(s.arbitrage_get_pricing(s.GetPricingInput(
+        tier="tier_powerful", input_tokens=60_000, api_keys={"steady": FAKE, "cheap": FAKE})))
+    assert "**Cheapest (your keys):** Steady (`steady-big`)" in text
+    assert "**Overall cheapest:** Steady (`steady-big`)" in text
+    by = {r.split("`")[1]: r for r in text.splitlines() if r.startswith("| ") and "`" in r}
+    assert by["steady-small"].endswith("| ⛔ too small (✅ key) |")
+    assert by["steady-big"].endswith("| ✅ |")
+
+
+def test_get_pricing_nothing_fits_and_no_keys(env):
+    s = env.server
+    text = _run(s.arbitrage_get_pricing(s.GetPricingInput(tier="tier_powerful", input_tokens=1_999_999)))
+    assert "**No api_keys supplied**" in text                  # keys really are missing
+    assert "**Overall cheapest:** none — no model's context window fits this request" in text
+    assert "Most expensive" not in text and "Price spread" not in text
+    assert all("⛔ too small (no key)" in r for r in text.splitlines()
+               if r.startswith("| ") and "`" in r)
+
+
+def test_estimate_cost_names_the_context_window_when_it_is_the_only_reason(env):
+    s = env.server
+    out = json.loads(_run(s.arbitrage_estimate_cost(s.EstimateCostInput(
+        tier="tier_powerful", input_tokens=120_000, output_tokens=500, api_keys={"cheap": FAKE}))))
+    assert out["error"] == _ctx_error(120_000, 500) + " (largest: 100,000)."
+    assert set(out) == {"error", "excluded", "known_providers"}
+    cheap = [x for x in out["excluded"] if x["provider_id"] == "cheap"]
+    assert cheap[0]["reason"].startswith("prompt exceeds context window")
+    # Two keyed providers, every model too small: the largest window is named.
+    out = json.loads(_run(s.arbitrage_estimate_cost(s.EstimateCostInput(
+        tier="tier_powerful", input_tokens=600_000, output_tokens=500,
+        api_keys={"cheap": FAKE, "steady": FAKE}))))
+    assert out["error"] == _ctx_error(600_000, 500) + " (largest: 500,000)."
+
+
+def test_estimate_cost_keeps_the_key_message_when_keys_are_missing(env):
+    s = env.server
+    out = json.loads(_run(s.arbitrage_estimate_cost(s.EstimateCostInput(
+        tier="tier_powerful", input_tokens=600_000, output_tokens=500))))
+    assert out["error"].startswith("No eligible providers found. Check that you supplied api_keys")
+
+
+def test_estimate_cost_mixed_reasons_give_a_combined_message(env):
+    s = env.server
+    out = json.loads(_run(s.arbitrage_estimate_cost(s.EstimateCostInput(
+        tier="tier_powerful", input_tokens=120_000, output_tokens=500,
+        api_keys={"cheap": FAKE, "steady": FAKE}, excluded_providers=["steady"]))))
+    err = out["error"]
+    assert err.startswith("No eligible providers: the request (120,000 input + 500 output "
+                          "tokens) exceeds the context window of every keyed model your "
+                          "filters left (largest: 100,000)")
+    assert "excluded_providers" in err and "`excluded`" in err
+    reasons = {x["provider_id"]: x["reason"] for x in out["excluded"]}
+    assert reasons["steady"] == "explicitly excluded by caller"
+
+
+def test_route_completion_headline_names_the_context_window(env, mock_http):
+    http = mock_http(_usage(10, 10))
+    msgs = [{"role": "user", "content": "word " * 80_000}]
+    n = env.server.count_message_tokens(msgs, None)
+    out = _route(env.server, tier="tier_powerful", api_keys={"cheap": FAKE},
+                 max_tokens=32_000, messages=msgs)
+    assert out["error"] == _ctx_error(n, 32_000) + " (largest: 100,000)."
+    assert set(out) == {"error", "excluded", "known_providers"}
+    assert http.requests == []
+    # No key at all: the old message.
+    out = _route(env.server, tier="tier_powerful", api_keys={}, max_tokens=32_000, messages=msgs)
+    assert out["error"].startswith("No eligible providers found. Check that api_keys")
+

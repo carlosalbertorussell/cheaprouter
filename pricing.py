@@ -202,14 +202,19 @@ def compute_savings(chosen: CostEstimate, baseline: CostEstimate) -> dict:
     }
 
 
-def format_pricing_table(estimates: list[CostEstimate]) -> str:
-    """Render a markdown table of all provider estimates for a given tier."""
+def format_pricing_table(estimates: list[CostEstimate], too_small=frozenset()) -> str:
+    """Render a markdown table of all provider estimates for a given tier.
+    `too_small` holds the (provider_id, model_id) pairs whose context window
+    can't hold the request (SC4a): their Configured cell says so, key or not."""
     lines = [
         "| # | Provider | Region | Model | Input cost | Output cost | Total | Latency | Configured |",
         "|---|----------|--------|-------|-----------|------------|-------|---------|------------|",
     ]
     for i, e in enumerate(estimates, 1):
-        configured = "✅" if e.is_configured else "⚠️ no key"
+        if (e.provider_id, e.model_id) in too_small:
+            configured = "⛔ too small (✅ key)" if e.is_configured else "⛔ too small (no key)"
+        else:
+            configured = "✅" if e.is_configured else "⚠️ no key"
         lines.append(
             f"| {i} | {e.provider_name} | {e.region.upper()} | `{e.model_id}` "
             f"| ${e.input_cost_usd:.6f} | ${e.output_cost_usd:.6f} "
