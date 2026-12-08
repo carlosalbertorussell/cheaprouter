@@ -186,20 +186,47 @@ def test_sc3b_models_are_drift_checked_by_their_own_openrouter_ids():
     assert isinstance(ids["anthropic"]["tier_fast"], str)
 
 
-def test_mistral_and_deepseek_refresh_ids_name_the_current_feed_models():
-    # The undated ids (mistralai/mistral-small, mistralai/mistral-large,
-    # deepseek/deepseek-flash) left the OpenRouter feed or point at older models.
-    # Remapped 2026-11-28 to the models the API aliases resolve to (notes.mistral,
-    # notes.deepseek), whose feed prices equal the table's.
+def test_mistral_refresh_ids_name_the_current_feed_models():
+    # The undated ids (mistralai/mistral-small, mistralai/mistral-large) left the
+    # OpenRouter feed or point at older models. Remapped 2026-11-28 to the models the
+    # API aliases resolve to (notes.mistral), whose feed prices equal the table's.
     from pricing_table import raw_table
-    ids = {pid: p["refresh"]["ids"] for pid, p in raw_table()["providers"].items()
-           if pid in ("mistral", "deepseek")}
-    assert ids["mistral"] == {"tier_fast": "mistralai/mistral-small-2603",
-                              "tier_balanced": "mistralai/mistral-large-4-0",
-                              "tier_powerful": "mistralai/mistral-large-4-0"}
-    assert ids["deepseek"] == {"tier_fast": "deepseek/deepseek-v4.1-flash-1017",
-                               "tier_balanced": "deepseek/deepseek-v4.1-flash-1017",
-                               "tier_powerful": "deepseek/deepseek-v4-pro"}
+    ids = raw_table()["providers"]["mistral"]["refresh"]["ids"]
+    assert ids == {"tier_fast": "mistralai/mistral-small-2603",
+                   "tier_balanced": "mistralai/mistral-large-4-0",
+                   "tier_powerful": "mistralai/mistral-large-4-0"}
+
+
+def test_deepseek_drift_check_is_manual():
+    # 2026-12-08: OpenRouter's DeepSeek entries carry third-party hosts' prices, not
+    # DeepSeek's own, so the SC7 daily job raised false drift. DeepSeek is checked by
+    # hand against its own pricing page, like Groq and Qwen.
+    from pricing_table import raw_table
+    refresh_cfg = raw_table()["providers"]["deepseek"]["refresh"]
+    assert refresh_cfg["strategy"] == "manual"
+    assert "ids" not in refresh_cfg
+    assert set(refresh_cfg["sources"]) == {"tier_fast", "tier_balanced", "tier_powerful"}
+    assert all(u == "https://api-docs.deepseek.com/quick_start/pricing"
+               for u in refresh_cfg["sources"].values())
+
+
+def test_deepseek_is_never_proposed_even_when_the_feed_disagrees(monkeypatch):
+    # The exact feed values that raised the false drift on 2026-12-03..07.
+    import refresh
+    feed = {"data": [
+        {"id": "deepseek/deepseek-v4.1-flash-1017",
+         "pricing": {"prompt": "0.00000002", "completion": "0.0000002",
+                     "input_cache_read": "0.000000001"}},
+        {"id": "deepseek/deepseek-v4-pro",
+         "pricing": {"prompt": "0.00000089", "completion": "0.0000015069",
+                     "input_cache_read": "0.0000002"}},
+    ]}
+    monkeypatch.setattr(refresh, "_fetch_json", lambda url: feed)
+    report = refresh.check_drift()
+    deepseek = next(p for p in report["providers"] if p["provider_id"] == "deepseek")
+    assert deepseek["status"] == "manual"
+    assert not deepseek.get("changes")
+
 
 def test_gpt_6_2_sol_ties_gpt_6_1_sol_and_the_older_id_ranks_first():
     # SC3b: same prices, so the ST6/SC3a tie-break (cost, latency, provider_id,

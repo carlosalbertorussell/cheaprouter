@@ -293,7 +293,7 @@ def test_cli_exit_0_no_drift(prices_file, tmp_path, monkeypatch):
     assert calls == [refresh.OPENROUTER_MODELS_URL]
     data = json.loads(js.read_text())
     assert data["significant"] == [] and data["minor"] == [] and data["fetch_failed"] == []
-    assert data["manual"] == ["groq", "qwen"]
+    assert data["manual"] == ["deepseek", "groq", "qwen"]   # DeepSeek manual since 2026-12-08
     assert data["expires_on"] == "2026-12-29" and data["days_to_expiry"] == 39
     assert data["expiry_warning"] is False and data["threshold_pct"] == 5.0
     assert set(data) == {"checked_at", "verified_at", "max_age_days", "expires_on",
@@ -363,7 +363,7 @@ def test_cli_exit_2_when_feed_fails_everywhere(prices_file, tmp_path, monkeypatc
     code, js, md, prop = _run(tmp_path)
     assert code == 2
     data = json.loads(js.read_text())
-    assert len(data["fetch_failed"]) == 6 and data["significant"] == []
+    assert len(data["fetch_failed"]) == 5 and data["significant"] == []   # 5 openrouter providers
     # The table is valid, so the expiry fields are there for drift_pr.py to act on.
     assert data["expires_on"] == "2026-12-29" and "expiry_warning" in data
     assert md.exists() and not prop.exists()

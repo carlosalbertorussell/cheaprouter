@@ -426,9 +426,10 @@ or `heuristic`).
 
 Compare fetchable provider prices against the current price table and report
 drift. This is the refresh path for clearing the staleness guard: it fetches
-prices for the 6 providers wired to the OpenRouter feed (Anthropic, OpenAI, Gemini,
-Mistral, DeepSeek, Grok), flags any that differ, and lists the providers still needing
-manual verification (Groq, Qwen).
+prices for the 5 providers wired to the OpenRouter feed (Anthropic, OpenAI, Gemini,
+Mistral, Grok), flags any that differ, and lists the providers still needing
+manual verification (Groq, Qwen, DeepSeek). Groq and DeepSeek serve open-weights models
+that OpenRouter lists at other hosts' prices, so the feed can't check them.
 
 It **never writes `prices.json` and never advances `verified_at`** — it proposes
 changes for review. To actually clear the guard, a human verifies the proposed

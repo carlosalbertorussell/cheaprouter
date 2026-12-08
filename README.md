@@ -339,7 +339,7 @@ python scripts/drift_check.py --json-out drift.json --md-out drift.md \
   provider with nothing usable is listed as fetch-failed.
 - **Minor** drifts are below the threshold. They are listed in the report and never
   proposed.
-- Manual providers (Groq, Qwen) and providers whose feed lookup failed are listed
+- Manual providers (Groq, Qwen, DeepSeek) and providers whose feed lookup failed are listed
   for a manual check and never proposed.
 - The proposal is a full `prices.json`, formatted exactly like the original, so a
   diff shows only the changed numbers. It never changes `verified_at` or

@@ -108,8 +108,9 @@ def test_shipped_table_refresh_strategies():
              for pid, p in t["providers"].items()}
     assert strat["groq"] == "manual"
     assert strat["qwen"] == "manual"
+    assert strat["deepseek"] == "manual"   # since 2026-12-08: feed carries other hosts' prices
     openrouter = [pid for pid, s in strat.items() if s == "openrouter"]
-    assert len(openrouter) == 6
+    assert len(openrouter) == 5
     # every openrouter provider declares an ids map
     for pid in openrouter:
         assert t["providers"][pid]["refresh"].get("ids")
@@ -127,11 +128,11 @@ def test_format_report_runs(monkeypatch):
     assert urls == [refresh.OPENROUTER_MODELS_URL]      # one shared fetch, stubbed
     s = rep["summary"]
     assert s["total"] == len(rep["providers"]) == 8
-    assert s["manual"] == 2 and s["fetch_failures"] == 6 and s["drifts"] == 0
+    assert s["manual"] == 3 and s["fetch_failures"] == 5 and s["drifts"] == 0   # DeepSeek manual
     assert rep["any_drift"] is False
     out = refresh.format_drift_report(rep)
     assert out.startswith("Price drift check — ")
-    assert "matches: 0  drifts: 0  fetch-failed: 6  manual: 2  (of 8)" in out
+    assert "matches: 0  drifts: 0  fetch-failed: 5  manual: 3  (of 8)" in out
     for pid in ("groq", "qwen", "anthropic", "openai"):
         assert pid in out
     # no drift → no "review the proposed changes" footer
