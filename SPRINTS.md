@@ -164,10 +164,50 @@ tests adjusted only where a synthetic request exceeded its own synthetic window
 (`test_route_completion._set_prices` 1M-token cases, one SC3a cache test). CI
 coverage now includes `bands`.
 
+**Review fixes (three low-severity findings).** (1) `arbitrage_get_pricing` with keys
+whose every model was too small for the request (e.g. a Groq key at 140000 input
+tokens, `tier_balanced`) still said "No api_keys supplied" and showed the too-small
+Groq row as ✅, ranked first and "Overall cheapest". Now a too-small row is listed
+after every row that fits, its Configured cell reads "⛔ too small (✅ key)" or "⛔ too
+small (no key)", and the cheapest, most expensive and spread lines use only rows that
+fit ("Overall cheapest: none — …" when nothing fits; the cheapest and most expensive
+lines now also name the model). With keys but no keyed model that fits, the note is
+"**No keyed model fits this request:** the request (N input + M output tokens)
+exceeds the context window of every model you have keys for (largest: W)."; "No
+api_keys supplied" stays for callers with no key. (2) The "no eligible providers"
+`error` of `arbitrage_estimate_cost` and `arbitrage_route_completion` told the caller
+to check `api_keys` when the only reason was the context window. `server._no_eligible_error`
+now classifies `excluded`: no context-window row → the old message, unchanged; only
+context-window rows among keyed providers → "No eligible providers: the request (N
+input + M output tokens) exceeds the context window of every model you have keys for
+(largest: W)." (M = `output_tokens`, or `max_tokens` when routing a completion); a mix
+with caller filters (excluded_providers, regions, latency) → a combined message naming
+both and pointing at `excluded`. The JSON keys (`error`, `excluded`, `known_providers`)
+are unchanged. `router.NO_KEY_REASON` and `router.CONTEXT_WINDOW_REASON` name the two
+reasons it matches. (3) Docs only: the listing's "Price bands" note, the README and
+MCPIZE_DOCS now say a time band or prompt tier without its own cache rate bills cached
+tokens at that band's input rate, not the base cache rate (behaviour unchanged; the
+shipped listing has no bands, so it is byte-identical). 8 new tests in
+`tests/test_price_bands.py` (93 there), written failing first.
+
 **Deferred:** region/jurisdiction pricing (SC6); band data (SC4b, owner-verified,
 with each provider's documented boundary); a combined time × prompt-size form (no
 provider needs it yet); drift-checking bands (no feed carries them); recording band
 changes in price history; cache-write surcharges (unchanged).
+
+**Follow-ups (from review):**
+- *Separate output caps.* The context check is input + reserved output >
+  `context_window`. Some providers (Gemini is the suspected case) publish a separate
+  output-token cap beside an input limit, so the sum may over-exclude a request near
+  1M input tokens that the provider would accept. Check each provider's documented
+  limits and, where they are separate, model `max_output_tokens` and check input and
+  output against their own limits. Not changed in SC4a.
+- *Local token estimate.* `route_completion` checks the window against
+  `tokens.count_message_tokens`, a local estimate, not the provider's tokenizer. A
+  prompt near a window's edge can be excluded although it fits, or routed although
+  the provider counts it over the limit (a non-transient 400, no failover). Consider a
+  safety margin, provider token counting where offered, or failover on a
+  context-length 400.
 
 ### SC7 follow-up — DeepSeek drift check manual (2026-12-08)
 
