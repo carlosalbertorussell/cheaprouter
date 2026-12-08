@@ -364,6 +364,22 @@ clear comment, exit-code handling incl. expiry on exit 2, expiry issue dedupe an
 stable body, workflow file checks). 635 tests pass (random order, several runs);
 coverage 96.8%. No network in tests; no price changed.
 
+**Production fix (2026-12-08):** every scheduled run from 2026-12-03 to 12-07
+failed. `drift_check.py` found significant drift (exit 10), but `gh pr create`
+failed with "GitHub Actions is not permitted to create or approve pull requests"
+(the repo setting was off; the owner will turn it on). The helper raised there, so
+nobody was told about the drift and the expiry handling was never reached; the
+table expires on 2026-12-29 and the warning is due from 2026-12-19. Fixed with
+failing tests first: the expiry step now runs after the drift/clear step on exits
+0, 2 and 10 whether that step succeeded, failed or was skipped (the job still exits
+1 if either failed). When `gh pr create`/`gh pr edit` fails, `drift_pr.py` opens ONE
+`price-drift` fallback issue with the drift report and a note (the setting to
+enable, or "cause unknown" with the error's first line, tokens redacted; body by
+`--body-file`), deduped by fingerprint (same: untouched; new: body edited), and a
+later run that opens or updates the PR closes it with a link. It needs only the
+existing `issues: write`. Fingerprint, rejected-PR and human-commit logic are
+unchanged; nothing merges or approves.
+
 **Deferred:**
 - **Fast-track** for providers whose feed provenance is accepted: needs an owner
   decision; not built.

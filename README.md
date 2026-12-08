@@ -277,6 +277,15 @@ out-of-band; nothing on the request path changes. It runs
   numbers), the automation never resets or pushes it again: it posts one comment
   listing the newer drift and asks you to reconcile it by hand (or close the PR so
   the newer drift is proposed afresh).
+- **The PR can't be opened** (`gh pr create` or `gh pr edit` fails, typically
+  because Actions may not create PRs, see the setup below): it opens one issue
+  labelled `price-drift`, "Price drift found, but the workflow can't open the
+  drift PR", with the full drift report and checklist and a note on the cause
+  (the setting to enable, or "cause unknown" with the error's first line). The
+  proposed prices.json is still on the `automation/price-drift` branch. The same
+  drift on a later run leaves the issue alone; a different drift updates its body.
+  The job fails so the run shows red. Once a later run opens the PR, it closes
+  the issue with a link to the PR.
 - **Default branch moved during the run:** it skips that run (the job still
   succeeds) rather than proposing against an old base; the next run uses the new
   one.
@@ -287,7 +296,9 @@ out-of-band; nothing on the request path changes. It runs
   long feed outage does not hide the expiry.
 - **Near expiry:** it opens one `price-expiry` issue, "Price table expires on
   <date>", and closes older ones. The body gives the expiry date, not a daily
-  countdown, so it changes only when the dates do.
+  countdown, so it changes only when the dates do. This runs on every run whose
+  report has the expiry dates, even when the PR step failed or was skipped, so a
+  broken PR step can't hide the expiry warning.
 
 The proposed numbers come from the OpenRouter feed, so they are proxy
 provenance, not verified prices. **Before merging, a human must check every number
@@ -302,7 +313,7 @@ as a human.
 
 One-time setup: under Settings → Actions → General → Workflow permissions, enable
 **"Allow GitHub Actions to create and approve pull requests"**. Without it,
-`gh pr create` fails. The workflow requests only `contents`, `pull-requests` and
+`gh pr create` fails and you get the fallback issue above instead of a PR. The workflow requests only `contents`, `pull-requests` and
 `issues` write. The checkout does not persist credentials; git reaches GitHub
 through `gh auth setup-git`, which reads the job token from `GH_TOKEN` and never
 prints it.
