@@ -536,9 +536,11 @@ excluded from routing. Start with one or two and add more as you get accounts.
 **Which providers give the best savings?**
 It depends on the tier and your keys. With every key supplied, no constraints and
 no cache, at 1,000 input / 500 output tokens the shipped table routes `tier_fast` to
-Groq openai/gpt-oss-20b, `tier_balanced` to Groq openai/gpt-oss-120b, and
-`tier_powerful` to Groq openai/gpt-oss-120b. `tier_balanced` is an exact cost tie with DeepSeek deepseek-flash (both 0.15/0.60). Exact cost ties break on latency (lower first), then `provider_id`, never on the order of `prices.json`, so Groq (us, ~180ms) wins over DeepSeek (cn, ~390ms). With `latency_sensitive: true`
-DeepSeek and Qwen drop out and Groq wins all three tiers. Cache-heavy requests can
+Qwen qwen-flash, `tier_balanced` to DeepSeek deepseek-flash, and `tier_powerful` to
+Groq openai/gpt-oss-120b. Exact cost ties break on latency (lower first), then
+`provider_id`, never on the order of `prices.json`. With `latency_sensitive: true`
+DeepSeek and Qwen drop out: `tier_fast` goes to Anthropic claude-haiku-5-5 and
+`tier_balanced` and `tier_powerful` to Groq openai/gpt-oss-120b. Cache-heavy requests can
 favour DeepSeek or Anthropic. OpenAI gpt-6-luna ties Anthropic claude-haiku-5-5
 exactly on every `tier_fast` request (both 0.10/0.50, cache 0.01), which matters on
 cache-heavy requests where the pair can come first; the tie-break picks Anthropic. The newer models added in SC3b (Claude Fable 5.2, GPT-6.2 Sol and Astra, Gemini 3.5 Flash-Lite, Gemini 4 Hydrogen and Neon) never take a tier with every key. gpt-6.2-sol ties gpt-6.1-sol exactly and ranks second on `model_id`. For a caller holding only a Gemini key, gemini-4-neon beats gemini-3.1-pro-preview on very cache-heavy `tier_powerful` requests (more than about 95% of the input cached, more still as output grows), because its cache-read rate is lower; the same holds wherever Gemini already wins that tier. The new models do not change the savings baseline at ordinary cache splits: it is the most expensive other provider at its cheapest model, so Fable 5.2 and GPT-6.2 Astra never set it, and a caller with one provider's key still gets `savings: null`. Run `arbitrage_estimate_cost` for your own volumes.
