@@ -48,13 +48,15 @@ def test_get_unknown_tier():
 
 def test_list_all_providers():
     out = json.loads(_run(ps.pricing_list(ps.PricingListInput())))
-    assert out["count"] == 8 * 3   # 8 providers x 3 tiers
+    # one row per (provider, tier, model): 8 providers x 3 tiers, plus the six
+    # models SC3b added (Anthropic 1, OpenAI 2, Gemini 3)
+    assert out["count"] == 8 * 3 + 6
     assert out["provenance"]["tier"] == "verified"
 
 
 def test_list_tier_filter():
     out = json.loads(_run(ps.pricing_list(ps.PricingListInput(tier="tier_fast"))))
-    assert out["count"] == 8
+    assert out["count"] == 9   # Gemini lists two fast models (SC3b)
     assert all(r["tier"] == "tier_fast" for r in out["prices"])
 
 

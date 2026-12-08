@@ -7,6 +7,278 @@ One task per unit, PARTIAL-honest over DONE-false, closures noted inline.
 
 ## Active
 
+### SC3b — Newer models (owner-verified 2026-11-23)
+
+**Goal:** part (b) of SC3, for this round: use SC3a's list tiers to add newer
+models beside the existing rows. Research reports read each provider's own pages on
+2026-11-23 (no OpenRouter or aggregator numbers); the owner checked every price below
+against the provider pricing pages on 2026-11-23 and they matched.
+
+**Added** (USD per 1M tokens, input / output / cache read; each existing row stays
+first in its list and unchanged):
+- Anthropic `tier_powerful`: `claude-fable-5-2` 8 / 40 / 0.20, ctx 1000000
+  ("Anthropic's most capable model open to all customers").
+- OpenAI `tier_powerful`: `gpt-6.2-sol` 2 / 10 / 0.10 and `gpt-6.2-astra`
+  8 / 40 / 0.40, ctx 1050000 (Sol "our go-to model for everyday work", Astra "our
+  most capable model").
+- Gemini `tier_fast`: `gemini-3.5-flash-lite` 0.30 / 2.50 / 0.03 (named replacement
+  for 3.1-flash-lite, shutdown 2027-05-07); `tier_balanced`: `gemini-4-hydrogen`
+  1.50 / 7.50 / 0.075, **balanced, not powerful** (Google's migration table maps
+  3.8-flash to it, confirming the Flash-class read behind SC1e decision B);
+  `tier_powerful`: `gemini-4-neon` 3 / 15 / 0.15 (named successor of
+  3.1-pro-preview, no promo). ctx 1048576.
+
+Tiers now listing several models: Anthropic powerful (2), OpenAI powerful (3),
+Gemini fast, balanced and powerful (2 each); 30 model rows in all (was 24). Notes:
+`anthropic_sc3b`, `openai_sc3b`, `gemini_sc3b` (source URL, capability quote,
+"owner-verified 2026-11-23") and `sc3b_not_added`; `notes.gemini` no longer says
+Hydrogen is not adopted. `verified_by` gained an SC3b sentence at the front;
+**`verified_at` stays 2026-11-14** because the existing rows were not re-read.
+
+**Not added (owner decisions):** `zai-glm-5-3-flash` (third-party model on the
+Mistral key); `qwen4-max` (thinking mode on by default; hold until the client can
+turn thinking off per model); `qwen3.7-flash` (priced by prompt size; wait for SC4);
+any model on a promo price (gemini-4-carbon, gemini-4-argon, gpt-5.6-sol and the
+others in the reports). Also not added, per the reports: claude-mythos-5-2
+(verified organisations only), qwen3.7-plus, grok-4.20 / 4.6 (price duplicates),
+Groq qwen3.8-27b (preview), ministral-14b and zai-glm-5-3.
+
+**Housekeeping:** `notes.grok` records that grok-build-0.1 reached end of life on
+2026-11-19 (docs.x.ai release notes; never adopted). The checklist asked to fix a
+"grok-4.7 256k" context in the note, but the 256k there was grok-build-0.1's (its
+page says 500k); grok-4.7 already read 500k. The note now gives grok-build-0.1 as
+500k and states grok-4.7 500k.
+
+**OpenRouter ids:** all six follow the existing `refresh.ids` pattern
+(`anthropic/claude-fable-5.2`, `openai/gpt-6.2-sol`, `openai/gpt-6.2-astra`,
+`google/gemini-3.5-flash-lite`, `google/gemini-4-hydrogen`, `google/gemini-4-neon`)
+and were confirmed present in the openrouter.ai/api/v1/models feed on 2026-11-28 (id
+lookup only; no number taken from it). They are mapped per model
+(`{model_id: openrouter_id}`), so the daily drift check covers them now; the feed's
+prices for them matched the owner's at that time. **Stale ids, remapped at
+integration (2026-11-28):** `mistralai/mistral-small` and `deepseek/deepseek-flash`
+were absent from the feed (the drift job reported Mistral and DeepSeek as
+`fetch_failed`), and `mistralai/mistral-large` now names the old Mistral Large (2/6,
+a false +186% drift). `refresh.ids` now map the models the API aliases resolve to
+(notes.mistral, notes.deepseek), each equal to the table in the 2026-11-28 feed:
+`mistralai/mistral-small-2603` (Small 4, 0.15/0.60/0.015),
+`mistralai/mistral-large-4-0` (Large 4, 0.70/2.10/0.07) and
+`deepseek/deepseek-v4.1-flash-1017` (0.15/0.60/0.003; the table encodes DeepSeek's
+off-peak rate, and the feed matches it, not the 2x peak rate). No price changed.
+Live drift check after the remap: significant 3, minor 0, fetch_failed 0, manual 2
+(groq, qwen).
+
+**Open item:** the three significant rows are all `deepseek-v4-pro`
+(`deepseek/deepseek-v4-pro`, which the feed now labels "V4 Pro 0423": 0.89 / 1.5069
+/ 0.20 vs the table's 0.66 / 1.98 / 0.022). No feed entry matches the table
+(off-peak or 2x peak; `deepseek-v4-pro-0813` is 0.0999 / 5 / 0.0999), so the id was
+not remapped and no price changed. Needs a check on DeepSeek's pricing page, then
+either a remap or a price update by the owner.
+
+**Routing:** `route()`, every key, 1000/500, health ignored: **no winner changes**
+(fast Groq openai/gpt-oss-20b, balanced Groq openai/gpt-oss-120b, powerful Groq
+openai/gpt-oss-120b; same with `latency_sensitive`). A grid of 3240 cases (3 tiers ×
+9 volumes from 20/50000 to 500000/2000 × cache 0/0.25/0.5/0.75/0.9/0.99 × latency
+on/off × every key, each single key, all-but-Groq) gave 6 winner changes, all for a
+**Gemini-only** caller in `tier_powerful` at 99% cache (100000/1000, 200000/500,
+500000/2000): gemini-4-neon beats gemini-3.1-pro-preview because its cache rate is
+lower (0.15 vs 0.20). It needs more than about 95% of input cached, more as output
+grows. No other new model wins anywhere: gpt-6.2-sol ties gpt-6.1-sol exactly and the
+`model_id` tie-break ranks it second; the rest cost more on every meter than the row
+before them. Re-run at integration on the reviewed SC3a code (same
+grid plus cache 0.95-0.98): same result; the threshold is 0.952 with no output
+(Gemini Pro 2 − 1.8c vs Neon 3 − 2.85c per input token). Beyond that grid, over
+every key subset, the same flip happens wherever Gemini already wins
+`tier_powerful` (e.g. Anthropic + Gemini at 99% cached), and only there.
+
+**Savings (corrected at integration):** SC3b was built before SC3a's review fixes and
+recorded savings roughly doubling against Fable/Astra. Under the reviewed rule the
+baseline is the most expensive **other** eligible provider, each represented by its
+**cheapest** model in the tier, so Fable and Astra (never their provider's cheapest)
+cannot be the baseline, and a single-provider caller gets `null`. At 1000/500 every
+tier's winner and savings are unchanged by SC3b: with every key, fast 0.002275
+(91.0%) vs grok-4.3, balanced 0.00655 (93.57%) vs claude-sonnet-5-5, powerful
+0.01355 (96.79%) vs claude-opus-5-5; all but Groq the same baselines (powerful
+0.01235, 88.21%); each single key, `null` as before, including Anthropic-, OpenAI-
+and Gemini-only. The only savings that move are `tier_powerful` requests with more
+than about 95% of input cached where Gemini is involved and gemini-4-neon is now
+Gemini's cheapest: when Gemini wins, the saving vs the same baseline grows (Anthropic +
+Gemini, 100000/1000, 99% cached: 0.01 (22.83%) → 0.01095 (25.0%) vs Opus); when
+Gemini is the baseline, it is now priced as Neon and the saving shrinks (OpenAI +
+Gemini, same request: 0.0119 (35.21%) vs gemini-3.1-pro-preview → 0.01095 (33.33%)
+vs gemini-4-neon). Neither case occurs with every key, all but Groq, or one key.
+
+**Snapshot:** `tests/fixtures/shipped_routing_snapshot.json` (pre-SC3a, 213ec79) is
+unchanged. `test_shipped_routing_snapshot.py` (1) strips the six SC3b models from
+the shipped table and checks that it still matches the fixture exactly; (2) checks
+the shipped table case by case against it: every winner, ranked pool,
+deprioritized list, exclusion row and savings figure is identical, the old
+estimates keep their order and the extra estimates are exactly the SC3b models'
+(no savings baseline is an SC3b model anywhere in the grid); (3) pins the full SC3b
+routing in `shipped_routing_snapshot_sc3b.json`, regenerated at integration on the
+reviewed code with the same generator (`python tests/test_shipped_routing_snapshot.py
+sc3b`); against SC3b's own version, estimates are unchanged, exclusions collapse to
+one row per provider and the 72 Fable/Astra savings return to the pre-SC3a figures.
+Same never-regenerate rule. New pins: headline savings unchanged at 1000/500, and the
+two Neon cases above.
+
+**Downstream:** MCPIZE_LISTING.md regenerated (6 new rows). README provider table and
+MCPIZE_DOCS tier table list the new models; both keep SC3a's reviewed description of
+the savings baseline (most expensive other provider, at its cheapest model). Tests
+that counted one row per provider now count per model (pricing, pricing server,
+server tools); exclusion counts stay one per provider (key safety, router); the
+drift-feed helpers in `test_drift_check.py` and `test_server_tools.py` map ids per
+model; new pins for the six rows, their ids and the Sol tie. No SC3a code changed.
+After merging onto the reviewed SC3a: 739 tests pass (random order, four runs);
+coverage 97.22%.
+`gen_listing.py --check` and `check_prices.py` pass.
+
+### SC3a — Multiple models per tier
+
+**Goal:** let a provider list several models in one tier, so routing picks the
+cheapest **model** across all providers and models, not the cheapest provider
+with one hand-picked model each. Part (a) of SC3: schema and code only. **No price
+changed and no model was added**; the shipped prices.json is byte-identical and
+routes exactly as before. Part (b), adding models, is SC3b.
+
+**Schema** (`pricing_table.validate_providers`, also run by
+`providers._build_providers` on any table it is given):
+- `providers.<pid>.models.<tier>` is one model object (the existing form) **or a
+  non-empty list** of model objects. Each model keeps its own prices, cache rate,
+  context window and `model_id`. The registry normalises both to a list
+  (`ProviderConfig.models: dict[tier, list[ModelConfig]]`, with `models_for(tier)`
+  and `model_for(tier, model_id=None)`, the latter returning the first listed).
+- Loud errors (`PriceTableError` at import): empty list, a non-object entry, a
+  missing or invalid field, an empty `model_id`, and a `model_id` listed twice in
+  one tier. The same `model_id` in two tiers stays legal (Groq's 120b already is).
+- `refresh.ids.<tier>` is a string (one-model tier, unchanged) or a
+  `{model_id: openrouter_id}` object. A string on a tier of several models is
+  ambiguous and rejected; an object naming a model the tier doesn't list is
+  rejected. An unmapped model is simply not feed-checked, as an unmapped tier
+  wasn't. The json_api strategy (unused) stays per tier; a `map` naming a tier of
+  several models is rejected at load (review fix 2).
+- prices.json keeps the single-object form: nothing needs a list yet.
+
+```json
+"tier_fast": [
+  {"model_id": "a-mini", "input_price_per_1m": 0.08, "output_price_per_1m": 0.30, "context_window": 128000},
+  {"model_id": "a-nano", "input_price_per_1m": 0.05, "output_price_per_1m": 0.20, "context_window": 128000,
+   "cached_input_price_per_1m": 0.01}
+]
+"refresh": {"strategy": "openrouter", "ids": {"tier_fast": {"a-mini": "a/mini", "a-nano": "a/nano"}}}
+```
+
+**Ranking:** one `CostEstimate` per (provider, model). `pricing.ranking_key` is
+cost, latency, `provider_id`, then **`model_id`**. Latency is per provider, so it
+can't separate two models of one provider; `model_id` is the only stable key
+left. Before SC3a no two estimates shared a provider_id, so the new key never
+decides on a one-model table: its order is unchanged.
+
+**Failover: per entry.** `RoutingDecision.ranked_entries` (`[{provider_id,
+model_id}]`, after the health partition) is the failover sequence; the loop walks
+it in cost order. A retired model therefore falls through to the next-cheapest
+entry, which is the same provider's next model whenever that is next in cost
+order, and always is for a caller holding one key. I chose plain cost order over
+"same provider first": jumping to a pricier model of the same provider ahead of a
+cheaper one elsewhere would break cheapest-first, and the other provider's key is
+just as valid (a transient error skips the provider's other models: review fix
+1). ST6 rules kept: transient and model-unavailable move on, 401/403,
+422 and other 400s stop, mid-stream errors are terminal, `max_failover` counts
+entries (its description says so). Health stays per provider (ST5): every model
+of an unhealthy provider sinks, `deprioritized` lists each provider once, and
+model-unavailable is still `transient: false`.
+
+**Backward-compatible responses:** `decision.to_dict()` keeps every key.
+`ranked_pool` keeps its type and meaning (provider IDs, each once, in the order
+their best model ranks); `ranked_entries` is new. Added `model_id` where it was
+missing: `excluded[]`, `savings.vs_model_id`, `routing.model_id` (the prices.json
+model that answered; `routing.model` stays the served ID). Tools that showed one
+model per tier keep that shape for a one-model tier and show a list for a tier of
+several, mirroring prices.json (`arbitrage_provider_status.models.<tier>`,
+`pricing_get`, which also takes an optional `model_id`). History records are
+unchanged (no `model_id`; ST2/ST3 schema and the privacy whitelist untouched).
+
+**Consumers updated:** `providers.py` (registry), `pricing.py` (estimates, key,
+`vs_model_id`), `router.py` (entries, dedup of `ranked_pool`/`deprioritized`,
+`excluded[].model_id`), `server.py` (route_completion and streaming failover over
+entries, actual cost and `_actual_savings` per entry, observed signal for the
+model that answered, provider_status, get_pricing/estimate_cost via the router),
+`pricing_server.py` (`pricing_get`, `pricing_list`; drift and observed via
+refresh), `refresh.py` (SC2 check over every model with per-model ids; changes
+carry `model_id`; `propose_updated_table`, SC7 classification sort, proposal and
+`apply_significant` target the model by id; observed validation over every
+model), `price_history.record_diff` (old model matched by `model_id` in the tier,
+falling back to the single old model for a one-model migration, as before),
+`scripts/gen_listing.py` (one row per model, merged across tiers as before).
+`health.py` needed nothing. **Fingerprint:** a change on a tier of several models
+appends `|model_id` to its line; a one-model tier keeps the old line, so a closed
+pre-SC3a drift PR is not reopened with a new fingerprint. A pre-SC3a report change
+without `model_id` still works on a one-model tier and raises on a list tier.
+
+**Shipped table unchanged:** `tests/test_shipped_routing_snapshot.py` was
+committed first (5534776) with a fixture generated on 213ec79: 432 cases (3 tiers
+× 3 volumes × 2 cache splits × 6 key sets × 4 constraint sets) pinning winner,
+ranked pool, estimate order and costs, exclusions and savings. It passes unchanged
+after SC3a. `gen_listing.py --check` and `check_prices.py` pass; prices.json and
+MCPIZE_LISTING.md have no diff.
+
+**Tests:** `tests/test_multi_model.py` (synthetic tables only): cheapest across
+providers and models; cache split flipping the model within a provider; tie-break
+over 25 shuffles of provider and model order, and the cost/latency/provider/model
+order; health sinks all of a provider's models; validation errors (13 cases, at
+load too); single object vs list of one identical (routing, listing, fingerprint);
+end to end over `httpx.MockTransport`: winning model sent, 404/400 to the same
+provider's next model, both retired then next provider, `max_failover` counts
+models, 401/403 stop, 503 walks on, streaming before first token, history not
+counting against health; estimate, get_pricing, provider_status, pricing_get/list,
+observed signal; drift check, proposal byte-for-byte, fingerprint separating two
+models, legacy reports; price history; listing rows and winners. 703 tests pass
+(random order, several runs); coverage 97.1%.
+
+**Review fixes** (four findings, each with a failing synthetic-table test first,
+in `tests/test_multi_model.py`'s "review fixes" section):
+1. *Transient errors spent the failover budget on one provider* (medium): with
+   alpha listing three models and returning 503, `max_failover=2` tried all three
+   and never beta. A transient error (429/5xx/timeout/connection) is now
+   provider-level: the loop skips that provider's remaining entries; a
+   model-unavailable error still tries the same provider's next model; other
+   errors still stop. `max_failover` counts attempts made (skipped entries are
+   free); streaming before the first token follows the same loop. Health now sees
+   one transient failure per provider per request, not one per model.
+2. *json_api drift skipped list tiers silently, reporting `match`* (low): a json_api
+   `map` naming a tier of several models is a `PriceTableError` at load (a list of
+   one stays legal, like a string refresh id); the drift check, defensively,
+   reports such a tier "not checked" (status `manual`, or noted in a `drift`
+   detail), never `match`.
+3. *Savings measured against the same provider's pricier model* (low): with only
+   alpha keyed, savings showed 60% "vs Alpha a3". Both estimated (`router`) and
+   actual (`server._actual_savings`) savings now take the baseline among the
+   **other** eligible providers, each represented by its cheapest eligible model
+   in the tier, and pick the most expensive of those; `null` with no other
+   provider. On a one-model-per-provider pool this is the old computation exactly
+   (same candidates, same order, same tie-break): the snapshot and exact-savings
+   tests pass unchanged.
+4. *`excluded` had one row per model* (low): every reason the router gives (no key,
+   caller exclusion, blocked or filtered region, latency) is provider-level, so
+   rows are now one per (provider, reason), `model_id` the cheapest model, plus
+   `model_ids` (ranked order) when the tier lists several. One-model tiers give
+   byte-identical rows. There are no model-specific reasons today; grouping by
+   (provider, reason) would keep one apart if one is added.
+
+28 new tests; 731 pass (random order, several runs); coverage 97.2%.
+
+**Next — SC3b:** add models across the eight providers with **owner-verified
+prices** (research reports read the provider pages; the owner checks every number
+before merge), using list tiers and per-model `refresh.ids`. Candidates come from
+the research reports gathered alongside SC3a; SC1e owner decisions B and C
+(gemini-4-hydrogen, Ministral 3) stand until revisited with S7.
+
+**Limitation noted, not changed:** `providers.resolve_api_key` only knows provider IDs in the
+module-level `PROVIDERS`, so `route()` on a registry built from another table
+(e.g. `gen_listing.tier_winners` on a synthetic table) treats unknown IDs as
+unkeyed. Harmless for the shipped table; the SC3a tests register the synthetic
+registry.
+
 ### SC7 — Daily drift check and expiry warning
 
 **Goal:** close the one loose loop in the freshness contract. Drift-checking was
@@ -731,7 +1003,13 @@ the two forces that fight each other; this sequence resolves them.
   (a) let a provider expose **multiple models per tier** (or fold into S7 capability
   scoring and drop rigid tiers), and (b) add newer models across the current eight
   providers. Comprehensiveness is the payoff, but it only stays honest because SC2
-  keeps it current automatically. Depends on SC2. Deliberately NOT about adding
+  keeps it current automatically. Depends on SC2. **Part (a) done 2026-11-23** — see
+  "SC3a — Multiple models per tier" under Active (list tiers, per-model ranking and
+  failover; no price or model changed). **Part (b) done for this round 2026-11-23
+  as SC3b** — see "SC3b — Newer models (owner-verified 2026-11-23)" under Active (six
+  models for Anthropic, OpenAI and Gemini; no tier winner changed). Later rounds
+  repeat it as providers release models; held for now: qwen4-max (thinking default),
+  qwen3.7-flash (SC4), zai-glm-5-3-flash (owner said no). Deliberately NOT about adding
   new providers — that's separate and mostly stays deferred (see below). **KPI-coverage driver (2026-09, see PRICING_STRATEGY.md):** if the pricing data is positioned as financial-KPI intelligence, SC3's target list explicitly adds the financially-material players — major labs' full lineups and the cloud gateways (Azure OpenAI / AWS Bedrock / Google Vertex, in scope here as KPI-coverage targets even though deferred as routing targets) — because a KPI series that omits them is incomplete as market intelligence. Rationale shifts from 'more arbitrage' to 'citable coverage'; timing unchanged (still behind SC2).
 
 - ~~**SC1c — Catalog-wide "cheapest current" pass (deferred from SC1b, 2026-10-12).**~~
@@ -740,13 +1018,16 @@ the two forces that fight each other; this sequence resolves them.
 - ~~**OpenAI migration (urgent-ish, deferred from SC1b).**~~ **Done 2026-11-01 in
   SC1c:** migrated to gpt-6-luna / gpt-6.1-terra / gpt-6.1-sol (see its Closed entry);
   cache-read rates modelled in SC1e.
-- **Catalog hygiene found in SC1b (small, no decision of substance):** pin Mistral
-  to dated ids (`mistral-small-2603`, `mistral-large-2512`) — no Mistral page says
-  what the `-latest` aliases resolve to; model cache pricing for Mistral (Small 4
-  $0.015, Large 3 $0.05) and qwen-flash/qwen-plus (implicit cache 20% of input),
-  today billed at full input; refresh `context_window` values that drifted
-  (grok-4.3 page says 1M vs 131072; Mistral Small 4 and Large 3 say 256k vs
-  32000/128000).
+- **Catalog hygiene found in SC1b (small, no decision of substance) — PARTIAL.**
+  - ~~Model cache pricing for Mistral (Small 4 $0.015, Large 3 $0.05).~~ Done
+    (modelled since SC1c, Small 4 0.015 / Large 4 0.07; re-checked in SC1e).
+  - ~~Refresh `context_window` values that drifted (grok-4.3 1M vs 131072; Mistral
+    Small 4 and Large 3 256k vs 32000/128000).~~ Done in SC1e.
+  - **Still open:** qwen-flash/qwen-plus implicit cache (20% of input), today billed
+    at the full input rate.
+  - **Still open:** pin Mistral to dated ids (`mistral-small-2603`,
+    `mistral-large-2512`). SC1e's `mistral` note records what the `-latest` aliases
+    resolve to (Small 4, Large 4); the ids themselves are still the aliases.
 
 - **SC4 — Variable / jurisdictional pricing schema.** The one-price-per-model
   schema flattens away real, structured price variation that the arbitrage engine

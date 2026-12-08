@@ -71,11 +71,17 @@ Prices are USD per 1M tokens from `prices.json` (verified_at 2026-11-14, max_age
 | Anthropic | fast | claude-haiku-5-5 | 0.10 | 0.50 | 0.01 | re-read |
 | Anthropic | balanced | claude-sonnet-5-5 | 2.00 | 10.00 | 0.10 | re-read |
 | Anthropic | powerful | claude-opus-5-5 | 4.00 | 20.00 | 0.20 | re-read |
+| Anthropic | powerful | claude-fable-5-2 | 8.00 | 40.00 | 0.20 | re-read |
 | OpenAI | fast | gpt-6-luna | 0.10 | 0.50 | 0.01 | re-read |
 | OpenAI | balanced | gpt-6.1-terra | 1.00 | 5.00 | 0.05 | re-read |
 | OpenAI | powerful | gpt-6.1-sol | 2.00 | 10.00 | 0.10 | re-read |
+| OpenAI | powerful | gpt-6.2-sol | 2.00 | 10.00 | 0.10 | re-read |
+| OpenAI | powerful | gpt-6.2-astra | 8.00 | 40.00 | 0.40 | re-read |
 | Google Gemini | fast/balanced | gemini-3.1-flash-lite | 0.25 | 1.50 | 0.025 | re-read |
+| Google Gemini | fast | gemini-3.5-flash-lite | 0.30 | 2.50 | 0.03 | re-read |
+| Google Gemini | balanced | gemini-4-hydrogen | 1.50 | 7.50 | 0.075 | re-read |
 | Google Gemini | powerful | gemini-3.1-pro-preview | 2.00 | 12.00 | 0.20 | re-read |
+| Google Gemini | powerful | gemini-4-neon | 3.00 | 15.00 | 0.15 | re-read |
 | Groq | fast | openai/gpt-oss-20b | 0.075 | 0.30 | 0.037 | re-read |
 | Groq | balanced/powerful | openai/gpt-oss-120b | 0.15 | 0.60 | 0.075 | re-read |
 | Mistral AI | fast | mistral-small-latest | 0.15 | 0.60 | 0.015 | re-read |

@@ -16,7 +16,9 @@ def test_estimate_all_providers_sorted_cheapest_first():
 
 def test_estimate_covers_all_providers():
     estimates = estimate_all_providers(PROVIDERS, "tier_balanced", 1000, 500, ALL_KEYS)
-    assert len(estimates) == len(PROVIDERS)
+    # One estimate per (provider, model): Gemini lists two balanced models (SC3b).
+    assert len(estimates) == sum(len(p.models_for("tier_balanced")) for p in PROVIDERS.values()) == 9
+    assert {e.provider_id for e in estimates} == set(PROVIDERS)
 
 
 def test_cost_scales_with_tokens():
@@ -50,7 +52,8 @@ def _est(pid, name, total):
 
 def test_compute_savings():
     s = compute_savings(_est("a", "Cheap", 0.25), _est("b", "Dear", 1.0))
-    assert s == {"saved_usd": 0.75, "saved_pct": 75.0, "vs_provider": "Dear", "vs_cost_usd": 1.0}
+    assert s == {"saved_usd": 0.75, "saved_pct": 75.0, "vs_provider": "Dear", "vs_model_id": "m",
+                 "vs_cost_usd": 1.0}
 
 
 def test_compute_savings_zero_baseline_and_rounding():

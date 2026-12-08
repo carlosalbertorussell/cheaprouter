@@ -58,7 +58,7 @@ def test_configured_providers_only_keyed():
 
 def test_valid_pricing_positive():
     for prov in PROVIDERS.values():
-        for model in prov.models.values():
+        for model in (m for ms in prov.models.values() for m in ms):
             assert model.input_price_per_1m > 0
             assert model.output_price_per_1m > 0
 
@@ -81,13 +81,13 @@ def test_get_provider():
 def test_groq_off_models_shut_down_2026_08_16():
     # SC1d: llama-3.1-8b-instant / llama-3.3-70b-versatile were shut down for
     # free and developer accounts (console.groq.com/docs/deprecations).
-    ids = {m.model_id for m in PROVIDERS["groq"].models.values()}
+    ids = {m.model_id for ms in PROVIDERS["groq"].models.values() for m in ms}
     assert ids == {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
-    fast = PROVIDERS["groq"].models["tier_fast"]
+    fast = PROVIDERS["groq"].model_for("tier_fast")
     assert (fast.input_price_per_1m, fast.output_price_per_1m,
             fast.cached_input_price_per_1m) == (0.075, 0.3, 0.037)
     for tier in ("tier_balanced", "tier_powerful"):
-        m = PROVIDERS["groq"].models[tier]
+        m = PROVIDERS["groq"].model_for(tier)
         assert (m.input_price_per_1m, m.output_price_per_1m,
                 m.cached_input_price_per_1m) == (0.15, 0.6, 0.075)
         assert m.context_window == 131072
@@ -108,7 +108,7 @@ def test_openai_cache_read_rates_modelled_sc1e():
             "tier_balanced": ("gpt-6.1-terra", 1.0, 5.0, 0.05),
             "tier_powerful": ("gpt-6.1-sol", 2.0, 10.0, 0.1)}
     for tier, row in want.items():
-        m = PROVIDERS["openai"].models[tier]
+        m = PROVIDERS["openai"].model_for(tier)
         assert (m.model_id, m.input_price_per_1m, m.output_price_per_1m,
                 m.cached_input_price_per_1m) == row
 
@@ -125,4 +125,89 @@ def test_context_windows_sc1e():
     }
     for pid, tiers in want.items():
         for tier, ctx in tiers.items():
-            assert PROVIDERS[pid].models[tier].context_window == ctx, (pid, tier)
+            assert PROVIDERS[pid].model_for(tier).context_window == ctx, (pid, tier)
+
+
+def test_sc3b_models_owner_verified_2026_11_23():
+    # SC3b: six models added beside the existing rows, which stay first and
+    # unchanged. Prices (input, output, cache read) and context windows as the
+    # owner checked them on the provider pricing pages on 2026-11-23.
+    want = {
+        ("anthropic", "tier_powerful"): [
+            ("claude-opus-5-5", 4.0, 20.0, 0.2, 1000000),
+            ("claude-fable-5-2", 8.0, 40.0, 0.2, 1000000)],
+        ("openai", "tier_powerful"): [
+            ("gpt-6.1-sol", 2.0, 10.0, 0.1, 1050000),
+            ("gpt-6.2-sol", 2.0, 10.0, 0.1, 1050000),
+            ("gpt-6.2-astra", 8.0, 40.0, 0.4, 1050000)],
+        ("gemini", "tier_fast"): [
+            ("gemini-3.1-flash-lite", 0.25, 1.5, 0.025, 1048576),
+            ("gemini-3.5-flash-lite", 0.3, 2.5, 0.03, 1048576)],
+        ("gemini", "tier_balanced"): [
+            ("gemini-3.1-flash-lite", 0.25, 1.5, 0.025, 1048576),
+            ("gemini-4-hydrogen", 1.5, 7.5, 0.075, 1048576)],
+        ("gemini", "tier_powerful"): [
+            ("gemini-3.1-pro-preview", 2.0, 12.0, 0.2, 1048576),
+            ("gemini-4-neon", 3.0, 15.0, 0.15, 1048576)],
+    }
+    for (pid, tier), rows in want.items():
+        got = [(m.model_id, m.input_price_per_1m, m.output_price_per_1m,
+                m.cached_input_price_per_1m, m.context_window)
+               for m in PROVIDERS[pid].models_for(tier)]
+        assert got == rows, (pid, tier)
+    # every other tier still lists one model
+    multi = {(pid, tier) for pid, p in PROVIDERS.items()
+             for tier, ms in p.models.items() if len(ms) > 1}
+    assert multi == set(want)
+    assert sum(len(ms) for p in PROVIDERS.values() for ms in p.models.values()) == 8 * 3 + 6
+
+
+def test_sc3b_models_are_drift_checked_by_their_own_openrouter_ids():
+    # SC3b: each list tier maps every model to its OpenRouter id (refresh.ids
+    # {model_id: openrouter_id}); one-model tiers keep the plain string.
+    from pricing_table import raw_table
+    ids = {pid: p["refresh"].get("ids", {}) for pid, p in raw_table()["providers"].items()}
+    assert ids["anthropic"]["tier_powerful"] == {
+        "claude-opus-5-5": "anthropic/claude-opus-5.5",
+        "claude-fable-5-2": "anthropic/claude-fable-5.2"}
+    assert ids["openai"]["tier_powerful"] == {
+        "gpt-6.1-sol": "openai/gpt-6.1-sol",
+        "gpt-6.2-sol": "openai/gpt-6.2-sol",
+        "gpt-6.2-astra": "openai/gpt-6.2-astra"}
+    assert ids["gemini"]["tier_fast"] == {
+        "gemini-3.1-flash-lite": "google/gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite": "google/gemini-3.5-flash-lite"}
+    assert ids["gemini"]["tier_balanced"] == {
+        "gemini-3.1-flash-lite": "google/gemini-3.1-flash-lite",
+        "gemini-4-hydrogen": "google/gemini-4-hydrogen"}
+    assert ids["gemini"]["tier_powerful"] == {
+        "gemini-3.1-pro-preview": "google/gemini-3.1-pro-preview",
+        "gemini-4-neon": "google/gemini-4-neon"}
+    assert isinstance(ids["anthropic"]["tier_fast"], str)
+
+
+def test_mistral_and_deepseek_refresh_ids_name_the_current_feed_models():
+    # The undated ids (mistralai/mistral-small, mistralai/mistral-large,
+    # deepseek/deepseek-flash) left the OpenRouter feed or point at older models.
+    # Remapped 2026-11-28 to the models the API aliases resolve to (notes.mistral,
+    # notes.deepseek), whose feed prices equal the table's.
+    from pricing_table import raw_table
+    ids = {pid: p["refresh"]["ids"] for pid, p in raw_table()["providers"].items()
+           if pid in ("mistral", "deepseek")}
+    assert ids["mistral"] == {"tier_fast": "mistralai/mistral-small-2603",
+                              "tier_balanced": "mistralai/mistral-large-4-0",
+                              "tier_powerful": "mistralai/mistral-large-4-0"}
+    assert ids["deepseek"] == {"tier_fast": "deepseek/deepseek-v4.1-flash-1017",
+                               "tier_balanced": "deepseek/deepseek-v4.1-flash-1017",
+                               "tier_powerful": "deepseek/deepseek-v4-pro"}
+
+def test_gpt_6_2_sol_ties_gpt_6_1_sol_and_the_older_id_ranks_first():
+    # SC3b: same prices, so the ST6/SC3a tie-break (cost, latency, provider_id,
+    # model_id) keeps gpt-6.1-sol first; gpt-6.2-sol is its same-price failover.
+    from router import route
+    d = route(PROVIDERS, "tier_powerful", 1000, 500, user_keys={"openai": "k"},
+              health_aware=False)
+    assert [e["model_id"] for e in d.ranked_entries] == ["gpt-6.1-sol", "gpt-6.2-sol",
+                                                          "gpt-6.2-astra"]
+    sol = {e.model_id: e.total_cost_usd for e in d.all_estimates if e.provider_id == "openai"}
+    assert d.winner.model_id == "gpt-6.1-sol" and sol["gpt-6.1-sol"] == sol["gpt-6.2-sol"]

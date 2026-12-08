@@ -57,6 +57,7 @@ def test_http_route_with_env_keys_only_has_no_eligible_providers(env, monkeypatc
     out = _route(env.server)
     assert out["error"].startswith("No eligible providers found.")
     assert all(e["reason"] == "no API key provided for this provider" for e in out["excluded"])
+    # one row per provider (8); Gemini's two fast models (SC3b) share one row
     assert len(out["excluded"]) == 8
     assert calls == [] and http.requests == []
     assert history.read_history(limit=5) == []
