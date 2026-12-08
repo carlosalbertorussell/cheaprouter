@@ -13,7 +13,11 @@ name: Daily price-drift check
 # force-pushes it again; it comments about any newer drift instead. A closed
 # (rejected) drift PR is not re-proposed until the drift itself changes.
 # Requires Settings → Actions → General → "Allow GitHub Actions to create and
-# approve pull requests". See README "Daily drift check".
+# approve pull requests". Without it (or on any other `gh pr` failure) the helper
+# opens one `price-drift` fallback issue with the drift report instead (deduped
+# by fingerprint, closed once a later run opens the PR) and the job fails.
+# The expiry issue is handled on every run, even when the PR step fails or is
+# skipped. See README "Daily drift check".
 
 on:
   schedule:

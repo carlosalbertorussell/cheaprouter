@@ -562,8 +562,15 @@ def test_helper_source_has_no_merge_or_shell():
     src = (REPO / "scripts" / "drift_pr.py").read_text()
     code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
     code = re.sub(r'"""[\s\S]*?"""', "", code)
-    for bad in ('"merge"', "--auto", "approve", "shell=True", "os.system"):
+    for bad in ('"merge"', "--auto", "shell=True", "os.system"):
         assert bad not in code, bad
+    # "approve" appears only inside the GitHub setting's name and its error text
+    # (the fallback issue quotes them); never as a gh argument or subcommand.
+    for bad in ('"approve"', '"--approve"', '"review"'):
+        assert bad not in code, bad
+    rest = code.replace("create or approve pull requests", "").replace(
+        "create and approve pull requests", "")
+    assert "approve" not in rest
 
 
 # ── workflow file ────────────────────────────────────────────────────────────
@@ -833,6 +840,17 @@ def test_expiry_runs_even_on_an_unexpected_exception(env):
     with pytest.raises(ValueError):
         env(10, r, expiry_warning=True)
     assert len(_issue_creates(r, "price-expiry")) == 1
+
+
+@pytest.mark.parametrize("code", [0, 10])
+def test_expiry_failure_after_a_good_drift_step_fails_the_job(env, code, capsys):
+    class Failing(FakeRunner):
+        def __call__(self, cmd, cwd=None):
+            res = super().__call__(cmd, cwd)
+            return drift_pr.Result(1, "", "gh down") if cmd[:3] == ["gh", "issue", "create"] else res
+    r = Failing()
+    assert env(code, r, expiry_warning=True) == 1
+    assert "expiry handling failed" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("code", [0, 2, 10])
