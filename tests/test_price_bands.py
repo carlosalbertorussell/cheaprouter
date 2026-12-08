@@ -837,3 +837,8 @@ def test_route_completion_headline_names_the_context_window(env, mock_http):
     out = _route(env.server, tier="tier_powerful", api_keys={}, max_tokens=32_000, messages=msgs)
     assert out["error"].startswith("No eligible providers found. Check that api_keys")
 
+
+def test_listing_states_the_band_cache_rule(gen):
+    block = gen.render(synthetic_table())
+    assert ("a band without its own cache rate bills cached tokens at that band's input "
+            "rate, not the base cache rate") in block

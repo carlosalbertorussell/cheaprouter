@@ -156,7 +156,9 @@ def render(table: dict) -> str:
             "**Price bands** (USD per 1M tokens, input/output[/cache], or a multiple of the "
             "row's prices; the table shows base prices, which apply outside every band; "
             "times are UTC, start inclusive, end exclusive; \"above N tokens\" means a "
-            "prompt of more than N input tokens, billed whole at that rate):",
+            "prompt of more than N input tokens, billed whole at that rate; a band without "
+            "its own cache rate bills cached tokens at that band's input rate, not the "
+            "base cache rate):",
             "",
             *br,
             "",

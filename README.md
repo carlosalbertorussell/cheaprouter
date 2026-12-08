@@ -270,13 +270,15 @@ outside every band. Band prices are absolute USD per 1M tokens, not multipliers.
 `[start_utc, end_utc)` in UTC, never crosses midnight (write two bands; `"24:00"` is
 a valid end) and may not overlap another. The highest prompt tier whose threshold
 the prompt's input tokens (cached included) *exceed* (strictly greater) prices the
-whole request. A band without `cached_input_price_per_1m` bills cached tokens at its
-input rate. Responses report the band used as `price_band` (`{"time",
+whole request. A time band or prompt tier without its own `cached_input_price_per_1m`
+bills cached tokens at that band's input rate, not the base cache rate. Responses report the band used as `price_band` (`{"time",
 "prompt_tier_above"}`, null = base prices); routing, actual cost and savings use the
 same instant, captured when the request starts. Bands are not drift-checked (the
 OpenRouter feed has none). A model whose `context_window` can't hold the prompt plus
 the output it must leave room for (`max_tokens` when routing a completion) is
-excluded from routing.
+excluded from routing; `arbitrage_get_pricing` lists it last as "⛔ too small" and never
+calls it cheapest, and when that leaves no model you have keys for, the "no eligible
+providers" error names the context window.
 
 All eight providers were re-read on 2026-11-14, the table's `verified_at`: six in
 SC1e and Groq and Qwen in SC1d (see `prices.json` notes). The table expires on
