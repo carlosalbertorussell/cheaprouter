@@ -7,6 +7,22 @@ One task per unit, PARTIAL-honest over DONE-false, closures noted inline.
 
 ## Active
 
+### SEC1 — MCP SDK DoS fix (2026-12-08)
+
+**Trigger:** a scanner (Aikido) flagged a high-risk DoS in the `mcp` dependency.
+Confirmed against OSV: GHSA-84m7-p3x7-pcfv / CVE-2026-59951, unbounded StreamableHTTP
+session accumulation, fixed in `mcp` 1.30.0. Both servers serve over StreamableHTTP,
+and `requirements.txt` still allowed `mcp>=1.27.1`, which has 11 advisories in total.
+
+**Delivered:** the `mcp[cli]` floor raised to `>=1.30.0,<2` in requirements.txt and
+pyproject.toml (`pip-audit` reports none); a `dependency-audit` CI job running
+`pip-audit -r requirements.txt` (checked: it reports all 11 advisories for 1.27.1);
+SECURITY.md "Dependency Advisories" section; CHANGELOG. Full suite passes on 1.30.0.
+
+**Owner action:** redeploy on MCPize. An image built before this change may hold an
+older `mcp`. **Open:** no lockfile, so builds take the newest `mcp` <2 at build time;
+consider pinning exact versions (e.g. `pip-compile`) so builds are reproducible.
+
 ### SC3b — Newer models (owner-verified 2026-11-23)
 
 **Goal:** part (b) of SC3, for this round: use SC3a's list tiers to add newer

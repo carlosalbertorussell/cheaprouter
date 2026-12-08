@@ -43,6 +43,25 @@ jobs:
           --cov-report=term-missing
           --cov-fail-under=92
 
+  dependency-audit:
+    # Fails when a pinned or resolvable dependency has a known vulnerability
+    # (PyPI advisory database / OSV). Added after a scanner flagged the mcp SDK's
+    # StreamableHTTP session-exhaustion DoS (GHSA-84m7-p3x7-pcfv, fixed in 1.30.0).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Audit requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install pip-audit
+          pip-audit -r requirements.txt
+
   price-freshness:
     # Non-blocking: surfaces stale prices as a visible signal without failing the
     # build or gating merges. A red mark here means "prices need a human", which is
