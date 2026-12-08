@@ -36,7 +36,7 @@ jobs:
         # (96.6% at ST1) so it catches lost coverage without flaking.
         run: >-
           python -m pytest tests/ -v
-          --cov=client --cov=health --cov=history --cov=price_history
+          --cov=bands --cov=client --cov=health --cov=history --cov=price_history
           --cov=pricing --cov=pricing_server --cov=pricing_table --cov=providers
           --cov=provenance --cov=refresh --cov=router --cov=server --cov=storage
           --cov=tokens

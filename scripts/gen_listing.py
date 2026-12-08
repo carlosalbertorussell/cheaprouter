@@ -12,11 +12,15 @@ tests/test_listing.py runs the --check logic, so CI fails when the listing's
 prices drift from prices.json.
 """
 
+import copy
 import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import bands  # noqa: E402  (no import side effects: never loads prices.json)
 PRICES = ROOT / "prices.json"
 LISTING = ROOT / "MCPIZE_LISTING.md"
 
@@ -61,7 +65,9 @@ def rows(table: dict) -> list[str]:
         for tier in TIER_ORDER:
             for m in tier_models(p["models"][tier]):
                 key = (m["model_id"], m["input_price_per_1m"], m["output_price_per_1m"],
-                       m.get("cached_input_price_per_1m"))
+                       m.get("cached_input_price_per_1m"),
+                       json.dumps({k: m[k] for k in ("time_bands", "prompt_tiers") if k in m},
+                                  sort_keys=True))
                 for k, tiers in groups:
                     if k == key:
                         tiers.append(TIER_LABEL[tier])
@@ -69,18 +75,58 @@ def rows(table: dict) -> list[str]:
                 else:
                     groups.append((key, [TIER_LABEL[tier]]))
         status = "carried, not re-read" if pid in carried else "re-read"
-        for (model_id, inp, outp, cache), tiers in groups:
+        for (model_id, inp, outp, cache, _bands), tiers in groups:
             out.append(f"| {p['name']} | {'/'.join(tiers)} | {model_id} | {_fmt(inp)} "
                        f"| {_fmt(outp)} | {_fmt(cache)} | {status} |")
     return out
 
 
+def band_rows(table: dict) -> list[str]:
+    """SC4a: one line per model with price bands, e.g.
+    '- DeepSeek deepseek-flash (fast): 2x 01:00–04:00, 06:00–10:00 UTC Mon–Fri'.
+    Empty for a table without bands."""
+    out = []
+    for p in table["providers"].values():
+        seen = []
+        for tier in TIER_ORDER:
+            for m in tier_models(p["models"][tier]):
+                if not bands.has_bands(m):
+                    continue
+                base = bands.Rates(float(m["input_price_per_1m"]), float(m["output_price_per_1m"]),
+                                   None if m.get("cached_input_price_per_1m") is None
+                                   else float(m["cached_input_price_per_1m"]))
+                tb = bands.parse_time_bands(m["time_bands"]) if "time_bands" in m else ()
+                pt = bands.parse_prompt_tiers(m["prompt_tiers"]) if "prompt_tiers" in m else ()
+                text = f"- {p['name']} {m['model_id']}: {bands.describe(base, tb, pt)}"
+                for entry in seen:
+                    if entry[0] == text:
+                        entry[1].append(TIER_LABEL[tier])
+                        break
+                else:
+                    seen.append((text, [TIER_LABEL[tier]]))
+        for text, tiers in seen:
+            name, _, rest = text.partition(": ")
+            out.append(f"{name} ({'/'.join(tiers)}): {rest}")
+    return out
+
+
+def has_time_bands(table: dict) -> bool:
+    return any("time_bands" in m for p in table["providers"].values()
+               for e in p["models"].values() for m in tier_models(e))
+
+
 def tier_winners(table: dict, input_tokens: int = 1000, output_tokens: int = 500) -> dict:
     """What route() picks per tier with every key supplied, no constraints, no
-    cache and health ignored — computed, never hand-written."""
-    sys.path.insert(0, str(ROOT))
+    cache and health ignored — computed, never hand-written. Time bands are
+    left out (SC4a): the winners are at base prices, so the listing does not
+    depend on the hour it was generated."""
     from providers import _build_providers
     from router import route
+    table = copy.deepcopy(table)
+    for p in table["providers"].values():
+        for e in p["models"].values():
+            for m in tier_models(e):
+                m.pop("time_bands", None)
     registry = _build_providers(table)
     keys = {pid: "listing" for pid in registry}
     out = {}
@@ -104,6 +150,17 @@ def render(table: dict) -> str:
         *rows(table),
         "",
     ]
+    br = band_rows(table)
+    if br:
+        lines += [
+            "**Price bands** (USD per 1M tokens, input/output[/cache], or a multiple of the "
+            "row's prices; the table shows base prices, which apply outside every band; "
+            "times are UTC, start inclusive, end exclusive; \"above N tokens\" means a "
+            "prompt of more than N input tokens, billed whole at that rate):",
+            "",
+            *br,
+            "",
+        ]
     if carried:
         lines.append(
             f"**Carried, not re-read on {v}:** {', '.join(carried)}. `prices.json` keeps "
@@ -122,7 +179,9 @@ def render(table: dict) -> str:
         f"**{w['tier_fast']}** for fast, **{w['tier_balanced']}** for balanced and "
         f"**{w['tier_powerful']}** for powerful (1,000 input / 500 output tokens). "
         f"Other volumes, cache hits, `latency_sensitive` or excluded providers can "
-        f"change the winner; `arbitrage_estimate_cost` shows it for your request.")
+        f"change the winner; `arbitrage_estimate_cost` shows it for your request."
+        + (" These winners use base prices, outside every time band; at peak times "
+           "routing prices the band." if has_time_bands(table) else ""))
     lines.append(END)
     return "\n".join(lines)
 

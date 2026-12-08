@@ -46,9 +46,11 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 from providers import PROVIDERS, VALID_TIERS, resolve_api_key
-from pricing import CostEstimate, compute_savings, estimate_all_providers, format_pricing_table
+from pricing import (CostEstimate, compute_savings, estimate_all_providers, format_pricing_table,
+                     resolve_now)
+from bands import bands_view
 from pricing_table import price_table_status, is_stale, age_days, _allow_stale, VERIFIED_AT, MAX_AGE_DAYS
-from router import route
+from router import context_window_reason, route
 from health import provider_health
 from client import (call_provider, is_model_unavailable_error, is_transient_error,
                     stream_provider, stream_supported, CompletionResult)
@@ -237,19 +239,22 @@ async def _run_streaming(provider, model, api_key, messages, system_prompt, max_
 
 
 def _price_at(pid: str, model_id: str, tier: str, input_tokens: int, output_tokens: int,
-              cached_input_tokens: int) -> CostEstimate:
+              cached_input_tokens: int, now) -> CostEstimate:
     """Price one (provider, model) at the given token counts with the same
-    cache-aware formula routing uses (pricing.CostEstimate.compute)."""
+    cache- and band-aware formula routing uses (pricing.CostEstimate.compute).
+    `now` is the instant captured at request start (SC4a), so actual cost and
+    savings fall in the same time band as the routing estimate; the prompt tier
+    follows these (actual) input tokens, which is what the provider bills."""
     provider = PROVIDERS[pid]
     return CostEstimate.compute(
         provider_id=pid, provider=provider, model=provider.model_for(tier, model_id), tier=tier,
         input_tokens=input_tokens, output_tokens=output_tokens, user_keys={},
-        cached_input_tokens=cached_input_tokens,
+        cached_input_tokens=cached_input_tokens, now=now,
     )
 
 
 def _actual_savings(pool: list[dict], used: CostEstimate, tier: str, input_tokens: int,
-                    output_tokens: int, cached_input_tokens: int) -> Optional[dict]:
+                    output_tokens: int, cached_input_tokens: int, now) -> Optional[dict]:
     """
     Savings of the (provider, model) that actually answered, at the actual
     token counts.
@@ -261,6 +266,8 @@ def _actual_savings(pool: list[dict], used: CostEstimate, tier: str, input_token
     split. The used provider's other models are never a baseline. None when no
     other provider is eligible. Never negative: the used entry is itself a
     candidate. On a one-model-per-provider pool this is the pre-SC3a figure.
+    Every baseline is priced at the same `now` as `used` (SC4a), so a time band
+    applies to both sides of the comparison alike.
     """
     key = (used.provider_id, used.model_id)
     ordered: list[CostEstimate] = []   # used + one per other provider, in pool order
@@ -271,7 +278,7 @@ def _actual_savings(pool: list[dict], used: CostEstimate, tier: str, input_token
             ordered.append(used)
         elif pid != used.provider_id:
             est = _price_at(pid, e["model_id"], tier, input_tokens, output_tokens,
-                            cached_input_tokens)
+                            cached_input_tokens, now)
             if pid not in slot:
                 slot[pid] = len(ordered)
                 ordered.append(est)
@@ -340,12 +347,22 @@ async def arbitrage_get_pricing(params: GetPricingInput) -> str:
     Returns:
         str: Markdown table sorted cheapest first, plus a cost spread summary.
     """
-    estimates = estimate_all_providers(PROVIDERS, params.tier, params.input_tokens, params.output_tokens, params.api_keys, params.cached_input_tokens)
+    now = resolve_now()   # one instant for the whole table (SC4a)
+    estimates = estimate_all_providers(PROVIDERS, params.tier, params.input_tokens, params.output_tokens, params.api_keys, params.cached_input_tokens, now=now)
     table = format_pricing_table(estimates)
 
     cheapest = estimates[0]
     priciest = estimates[-1]
-    configured = [e for e in estimates if e.is_configured]
+    # Context window (SC4a): a model too small for this request is still listed
+    # for comparison but can't be "cheapest (your keys)": routing excludes it.
+    too_small = {}
+    for e in estimates:
+        m = PROVIDERS[e.provider_id].model_for(params.tier, e.model_id)
+        reason = context_window_reason(m.context_window, params.input_tokens, params.output_tokens)
+        if reason:
+            too_small[(e.provider_id, e.model_id)] = reason
+    configured = [e for e in estimates
+                  if e.is_configured and (e.provider_id, e.model_id) not in too_small]
 
     lines = []
     pt = price_table_status()
@@ -371,8 +388,33 @@ async def arbitrage_get_pricing(params: GetPricingInput) -> str:
     if priciest.total_cost_usd > 0:
         ratio = priciest.total_cost_usd / cheapest.total_cost_usd
         lines.append(f"**Price spread:** {ratio:.1f}× between cheapest and most expensive")
+    if too_small:
+        lines += ["", "**Too small for this request** (routing excludes these):"]
+        lines += [f"- {PROVIDERS[pid].name} `{mid}`: {reason}"
+                  for (pid, mid), reason in too_small.items()]
+    lines += _band_lines(params.tier, estimates, now)
 
     return "\n".join(lines)
+
+
+def _band_lines(tier: str, estimates: list, now) -> list:
+    """SC4a: which price band priced each row, for a tier where any model has
+    bands. Nothing for a tier without bands, so its output is unchanged."""
+    if not any(m.time_bands or m.prompt_tiers
+               for p in PROVIDERS.values() for m in p.models_for(tier)):
+        return []
+    applied = []
+    for e in estimates:
+        b = e.price_band
+        if b.time is not None:
+            applied.append(f"- {e.provider_name} `{e.model_id}`: time band `{b.time}`")
+        if b.prompt_tier_above is not None:
+            applied.append(f"- {e.provider_name} `{e.model_id}`: prompt above "
+                           f"{b.prompt_tier_above:,} input tokens")
+    head = f"**Price bands** (priced at {now.strftime('%a %Y-%m-%d %H:%M')} UTC):"
+    if not applied:
+        return ["", head + " none applies to this request; base prices shown."]
+    return ["", head, *applied]
 
 
 @mcp.tool(
@@ -402,6 +444,10 @@ async def arbitrage_estimate_cost(params: EstimateCostInput) -> str:
 
     Returns:
         str: JSON routing decision — winner, ranked alternatives, exclusions, savings.
+             Each estimate carries `price_band` ({"time", "prompt_tier_above"}, null =
+             base prices) and `priced_at` gives the UTC instant time bands were chosen
+             at. A model whose context_window can't hold input_tokens + output_tokens
+             is listed in `excluded` ("prompt exceeds context window").
     """
     refusal = _stale_price_refusal()
     if refusal:
@@ -418,6 +464,7 @@ async def arbitrage_estimate_cost(params: EstimateCostInput) -> str:
         excluded_providers=params.excluded_providers,
         allowed_regions=params.allowed_regions,
         cached_input_tokens=params.cached_input_tokens,
+        now=resolve_now(),
     )
 
     if not decision.winner:
@@ -428,6 +475,8 @@ async def arbitrage_estimate_cost(params: EstimateCostInput) -> str:
         }, indent=2)
 
     result = decision.to_dict()
+    # SC4a: the instant the estimates were priced at (time bands are chosen by it).
+    result["priced_at"] = decision.priced_at.isoformat()
     result["price_table"] = price_table_status()
     return json.dumps(result, indent=2)
 
@@ -474,12 +523,19 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
              (provider, model) tried with its outcome (success,
              transient_error, model_unavailable, error, mid_stream_error);
              `routing.warnings` appears when a provider reported its prices.json
-             model retired or unavailable.
+             model retired or unavailable. `cost.price_band` names the price band
+             (time of day / prompt size) of the actual cost, and `cost.priced_at`
+             the instant captured at request start that routing, actual cost and
+             savings all use. Models whose context_window can't hold the prompt
+             plus max_tokens are excluded before routing.
     """
     refusal = _stale_price_refusal()
     if refusal:
         return refusal
 
+    # One instant for the whole request (SC4a): routing estimate, actual cost and
+    # savings all use the time band in force when the request started.
+    now = resolve_now()
     estimated_input = count_message_tokens(params.messages, params.system_prompt)
 
     decision = await asyncio.to_thread(
@@ -494,6 +550,10 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
         allowed_regions=params.allowed_regions,
         health_aware=params.health_aware,
         cached_input_tokens=params.cached_input_tokens,
+        now=now,
+        # Context-window check (SC4a): leave room for the max_tokens cap the
+        # provider checks, not just the routing estimate of the output.
+        reserve_output_tokens=params.max_tokens,
     )
 
     if not decision.winner:
@@ -569,10 +629,10 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
             # Actual cost and savings for the provider that answered, at the
             # actual token counts, with the same cache-aware pricing as routing.
             actual = _price_at(pid, model.model_id, params.tier, completion.input_tokens_used,
-                               completion.output_tokens_used, params.cached_input_tokens)
+                               completion.output_tokens_used, params.cached_input_tokens, now)
             actual_savings = _actual_savings(
                 ranked, actual, params.tier, completion.input_tokens_used,
-                completion.output_tokens_used, params.cached_input_tokens)
+                completion.output_tokens_used, params.cached_input_tokens, now)
             # Log the successful decision, attributed to the provider that worked.
             log_decision(
                 decision_dict={**decision.to_dict(),
@@ -690,6 +750,10 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
             "actual_output_tokens": completion.output_tokens_used,
             "actual_cost_usd": actual.total_cost_usd,
             "actual_cached_input_tokens": actual.cached_input_tokens,
+            # SC4a: the band that priced the actual cost (null = base prices), at
+            # the instant captured when the request started.
+            "price_band": actual.price_band.to_dict(),
+            "priced_at": now.isoformat(),
             # Savings of the provider that answered vs. the most expensive other
             # eligible provider (its cheapest model), all at the actual token counts.
             "savings": actual_savings,
@@ -726,6 +790,19 @@ async def arbitrage_route_completion(params: RouteCompletionInput) -> str:
                 result["budget"]["alert"] = f"You've used {status['used_pct']}% of your monthly budget."
 
     return json.dumps(result, indent=2)
+
+
+def _status_bands(m, now) -> dict:
+    """SC4a: a banded model's bands and the time band in force now (null = base
+    prices). Status takes no token count, so no prompt tier is chosen here.
+    Nothing for a model without bands: its status is unchanged."""
+    view = bands_view(m.time_bands, m.prompt_tiers)
+    if not view:
+        return {}
+    if m.time_bands:
+        _rates, band = m.rates_for(0, now)
+        view["price_band"] = {"time": band.time, "at": now.isoformat()}
+    return view
 
 
 def _tier_view(items: list):
@@ -767,6 +844,7 @@ async def arbitrage_provider_status(params: ProviderStatusInput) -> str:
     else:
         targets = PROVIDERS
 
+    now = resolve_now()
     statuses = {}
     for pid, prov in targets.items():
         key_available = bool(resolve_api_key(pid, params.api_keys))
@@ -784,6 +862,7 @@ async def arbitrage_provider_status(params: ProviderStatusInput) -> str:
                     "input_price_per_1m_usd": m.input_price_per_1m,
                     "output_price_per_1m_usd": m.output_price_per_1m,
                     "context_window": m.context_window,
+                    **_status_bands(m, now),
                 } for m in ms])
                 for tier, ms in prov.models.items()
             },

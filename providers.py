@@ -21,7 +21,10 @@ not a claim that the models are equivalent):
 
 import os
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Optional
+
+from bands import Rates, parse_prompt_tiers, parse_time_bands, select_rates
 
 TIER_FAST = "tier_fast"
 TIER_BALANCED = "tier_balanced"
@@ -45,6 +48,20 @@ class ModelConfig:
     context_window: int
     supports_system_prompt: bool = True
     cached_input_price_per_1m: Optional[float] = None  # cache-hit input price (S3); None = provider has no cache discount
+    # SC4a price bands (bands.py): at most one of the two is non-empty. Outside
+    # every band, the base prices above apply.
+    time_bands: tuple = ()     # bands.TimeBand, by time of day (UTC)
+    prompt_tiers: tuple = ()   # bands.PromptTier, ascending, by prompt size
+
+    def base_rates(self) -> Rates:
+        return Rates(self.input_price_per_1m, self.output_price_per_1m,
+                     self.cached_input_price_per_1m)
+
+    def rates_for(self, input_tokens: int, now: datetime) -> tuple:
+        """(bands.Rates, bands.PriceBand) for a request of `input_tokens` input
+        tokens at `now` (UTC): the base prices unless a band applies."""
+        return select_rates(self.base_rates(), self.time_bands, self.prompt_tiers,
+                            input_tokens, now)
 
 
 @dataclass
@@ -160,6 +177,8 @@ def _model_config(m: dict) -> ModelConfig:
             float(m["cached_input_price_per_1m"])
             if m.get("cached_input_price_per_1m") is not None else None
         ),
+        time_bands=parse_time_bands(m["time_bands"]) if "time_bands" in m else (),
+        prompt_tiers=parse_prompt_tiers(m["prompt_tiers"]) if "prompt_tiers" in m else (),
     )
 
 

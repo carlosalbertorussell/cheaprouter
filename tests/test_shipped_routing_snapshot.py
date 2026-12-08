@@ -29,12 +29,30 @@ is kept as it was, and pinned three ways:
   SC3b table (`python tests/test_shipped_routing_snapshot.py sc3b`), pins its
   full routing so any later change shows up. Same rule: never regenerate it to
   make a test pass.
+
+SC4a added two things, and both fixtures stay byte-identical:
+- price bands (time of day, prompt size). The shipped table has none, so it must
+  price and route exactly as before at ANY clock: the grid is re-run at several
+  fixed instants (weekday peak hours, band boundaries, a weekend) against the
+  same fixtures;
+- context-window eligibility: a model whose context_window is smaller than the
+  request's input + output tokens is excluded. The grid's 200000/500 and
+  20/50000 volumes exceed Groq's and Qwen's windows (131072; qwen-max 32000),
+  so those cases DO change, by design (the provider would reject the request).
+  The fixtures are compared on the shipped table with every window lifted
+  (`unlimited_windows`), which pins that pricing, ranking and savings are
+  untouched; test_context_window_changes_only_what_cannot_fit pins, case by
+  case, that the real table differs from that only by dropping the models that
+  can't fit, and counts the cases that change. Every 1000/500 case is identical.
 """
 
 import copy
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 import providers
 from pricing_table import tier_models
@@ -73,6 +91,10 @@ OPTIONS = {
     "exclude_groq_openai": {"excluded_providers": ["groq", "openai"]},
 }
 
+# Cases of the 432 whose projection changes under the SC4a context check (all at
+# 200000/500 or 20/50000, where Groq 131072 and Qwen 131072 / qwen-max 32000 cannot fit).
+CONTEXT_CHANGED_CASES = 68
+
 OLD_SAVINGS_KEYS = ("saved_usd", "saved_pct", "vs_provider", "vs_cost_usd")
 
 
@@ -82,6 +104,32 @@ def shipped_table() -> dict:
 
 def shipped_registry():
     return providers._build_providers(shipped_table())
+
+
+def unlimited_windows(table: dict) -> dict:
+    """The table with every context_window lifted out of reach (SC4a): routing
+    as it was before the context-window check existed."""
+    t = copy.deepcopy(table)
+    for p in t["providers"].values():
+        for entry in p["models"].values():
+            for m in tier_models(entry):
+                m["context_window"] = 10 ** 12
+    return t
+
+
+def unlimited_registry():
+    return providers._build_providers(unlimited_windows(shipped_table()))
+
+
+# Fixed instants for the SC4a clock checks: weekday peak-hour candidates (DeepSeek
+# bills 01:00-04:00 and 06:00-10:00 UTC Mon-Fri at peak), band boundaries, off-peak
+# and a weekend. 2026-12-07 is a Monday.
+CLOCKS = [datetime(2026, 12, 7, 2, 30, tzinfo=timezone.utc),
+          datetime(2026, 12, 7, 4, 0, tzinfo=timezone.utc),
+          datetime(2026, 12, 9, 6, 0, tzinfo=timezone.utc),
+          datetime(2026, 12, 11, 9, 59, tzinfo=timezone.utc),
+          datetime(2026, 12, 8, 15, 0, tzinfo=timezone.utc),
+          datetime(2026, 12, 12, 2, 30, tzinfo=timezone.utc)]
 
 
 def strip_sc3b(table: dict) -> dict:
@@ -133,11 +181,11 @@ def estimate_order(d) -> list:
     return [[e.provider_id, e.model_id, e.total_cost_usd] for e in d.all_estimates]
 
 
-def compute(reg=None) -> dict:
+def compute(reg=None, now=None) -> dict:
     reg = reg or shipped_registry()
     out = {"cases": {}, "estimates": {}}
     for name, kw in cases():
-        d = route(reg, **kw)
+        d = route(reg, now=now, **kw)
         out["cases"][name] = project(d)
         group = "|".join(name.split("|")[:3])
         order = estimate_order(d)
@@ -160,11 +208,71 @@ def test_pre_sc3b_table_routes_identically_to_pre_sc3a_snapshot():
     stripped = strip_sc3b(shipped_table())
     assert all(isinstance(m, dict) for p in stripped["providers"].values()
                for m in p["models"].values())
-    _assert_same(json.loads(FIXTURE.read_text()), compute(providers._build_providers(stripped)))
+    _assert_same(json.loads(FIXTURE.read_text()),
+                 compute(providers._build_providers(unlimited_windows(stripped))))
 
 
 def test_shipped_table_routes_identically_to_sc3b_snapshot():
-    _assert_same(json.loads(FIXTURE_SC3B.read_text()), compute())
+    _assert_same(json.loads(FIXTURE_SC3B.read_text()), compute(unlimited_registry()))
+
+
+def test_shipped_table_has_no_price_bands():
+    # SC4a part (a) adds no band data: prices.json routes as before at any hour.
+    for p in shipped_table()["providers"].values():
+        for entry in p["models"].values():
+            for m in tier_models(entry):
+                assert "time_bands" not in m and "prompt_tiers" not in m, m["model_id"]
+
+
+@pytest.mark.parametrize("now", CLOCKS, ids=lambda d: d.strftime("%a-%H%M"))
+def test_shipped_table_prices_and_routes_identically_at_any_clock(now):
+    # SC4a regression: the shipped table, at fixed peak, boundary, off-peak and
+    # weekend instants, matches the SC3b snapshot exactly, and every estimate
+    # reports base prices on both band axes.
+    reg = unlimited_registry()
+    _assert_same(json.loads(FIXTURE_SC3B.read_text()), compute(reg, now=now))
+    d = route(reg, "tier_balanced", 200_000, 500, user_keys={p: "k" for p in ALL},
+              health_aware=False, now=now)
+    assert all(e.price_band.to_dict() == {"time": None, "prompt_tier_above": None}
+               for e in d.all_estimates)
+
+
+def _fits(reg, tier, entry, need):
+    return reg[entry[0]].model_for(tier, entry[1]).context_window >= need
+
+
+def test_context_window_changes_only_what_cannot_fit():
+    """SC4a context check on the real shipped table, case by case, against the
+    same table with windows lifted: estimates (prices and order) are identical;
+    the eligible entries are the old ones minus the models too small for the
+    request, in the same order, and the winner is the first of them; every new
+    exclusion row is a context-window row naming only models that can't fit.
+    Only cases whose volume exceeds a window change; all 1000/500 cases are
+    identical. The changed-case count is pinned so any later change shows."""
+    real, wide = shipped_registry(), unlimited_registry()
+    changed = []
+    for name, kw in cases():
+        d, w = route(real, **kw), route(wide, **kw)
+        need = kw["input_tokens"] + kw["output_tokens"]
+        assert [e.to_dict() for e in d.all_estimates] == [e.to_dict() for e in w.all_estimates]
+        fit = [e for e in w.ranked_entries or []
+               if _fits(real, kw["tier"], (e["provider_id"], e["model_id"]), need)]
+        assert (d.ranked_entries or []) == fit, name
+        if fit:
+            assert (d.winner.provider_id, d.winner.model_id) == (fit[0]["provider_id"], fit[0]["model_id"])
+        else:
+            assert d.winner is None, name
+        for row in d.excluded:
+            if row in w.excluded:
+                continue
+            assert row["reason"].startswith("prompt exceeds context window"), (name, row)
+            for mid in row.get("model_ids", [row["model_id"]]):
+                assert not _fits(real, kw["tier"], (row["provider_id"], mid), need), (name, mid)
+        if project(d) != project(w):
+            changed.append(name)
+    assert not [c for c in changed if "|1000/500|" in c]
+    assert {c.split("|")[1] for c in changed} == {"200000/500", "20/50000"}
+    assert len(changed) == CONTEXT_CHANGED_CASES, len(changed)
 
 
 def test_sc3b_changes_no_winner_and_only_adds_its_own_models():
@@ -172,7 +280,7 @@ def test_sc3b_changes_no_winner_and_only_adds_its_own_models():
     pool, deprioritized list, exclusion row and savings figure; the old estimates
     keep their order; the extra estimates are exactly the SC3b models'."""
     expected = json.loads(FIXTURE.read_text())
-    reg = shipped_registry()
+    reg = unlimited_registry()   # windows lifted: see the SC4a note in the module doc
     vs_models = set()
     for name, kw in cases():
         d, exp = route(reg, **kw), expected["cases"][name]

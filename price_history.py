@@ -164,6 +164,13 @@ def record_diff(old_table: dict, new_table: dict, *, provenance_tier: str,
     """
     Diff two price tables (raw prices.json dicts) and append an entry per changed
     price field. The bridge from a verified table update to the history series.
+
+    Price bands (SC4a) are deliberately IGNORED: only a model's base prices
+    (input, output, cache read) are diffed. An entry holds one scalar old -> new
+    per field, and a band is a list of windows or thresholds with their own
+    prices, so it has no single number to record; adding, changing or removing
+    a band writes nothing. A base-price change on a model with bands is recorded
+    as usual. The table's git history remains the record of band changes.
     """
     from pricing_table import tier_models   # lazy: importing it loads prices.json
     be = backend or get_backend()
@@ -258,6 +265,10 @@ def record_observed(
     refresh.observed_validation can match the entry to a verified price. The ID
     the provider reported back (often a dated snapshot of the same model) goes in
     `served_model_id`, stored only when it differs (ST5).
+
+    The router passes the model's BASE table prices (SC4a), not a band's, so
+    observed_validation keeps comparing like with like; a request priced in a
+    time band or prompt tier is still recorded at base.
     """
     be = backend or get_backend()
     out = []

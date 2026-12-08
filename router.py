@@ -21,7 +21,9 @@ from dataclasses import dataclass
 from typing import Optional
 
 from providers import ProviderConfig, VALID_TIERS, resolve_api_key
-from pricing import CostEstimate, estimate_all_providers, compute_savings
+from datetime import datetime
+
+from pricing import CostEstimate, estimate_all_providers, compute_savings, resolve_now
 
 # Providers with latency above this threshold are excluded when latency_sensitive=True
 LATENCY_THRESHOLD_MS = int(os.getenv("LATENCY_THRESHOLD_MS", "300"))
@@ -45,6 +47,7 @@ class RoutingDecision:
     deprioritized: list = None    # provider_ids sunk to the back for poor health (S8)
     ranked_pool: list = None      # eligible provider_ids in routing order, each once (S2)
     ranked_entries: list = None   # eligible {provider_id, model_id} in routing order — the failover sequence (SC3a)
+    priced_at: Optional[datetime] = None   # the instant every estimate was priced at (SC4a)
 
     def to_dict(self) -> dict:
         return {
@@ -72,6 +75,8 @@ def route(
     health_aware: bool = True,
     health_snapshot: Optional[dict] = None,
     cached_input_tokens: int = 0,
+    now: Optional[datetime] = None,
+    reserve_output_tokens: Optional[int] = None,
 ) -> RoutingDecision:
     """
     Select the cheapest available provider for the given tier and constraints.
@@ -91,6 +96,14 @@ def route(
                              a caller. Set False for pure cost ordering.
         health_snapshot:     Precomputed health map (from health.provider_health()).
                              When None and health_aware is True, it is computed here.
+        now:                 The instant to price at (SC4a time bands), UTC. None
+                             reads the pricing clock (pricing.now) once. Pass the
+                             instant captured at request start so actual cost and
+                             savings use the same band as this estimate.
+        reserve_output_tokens: Output tokens the request must leave room for in
+                             a model's context window (SC4a context check).
+                             None = output_tokens. route_completion passes its
+                             max_tokens, the cap the provider checks.
 
     Returns:
         RoutingDecision with winner, full ranking, exclusion reasons, and savings.
@@ -101,18 +114,22 @@ def route(
         raise ValueError(f"Invalid tier '{tier}'. Valid: {sorted(VALID_TIERS)}")
 
     excluded_ids = set(excluded_providers or [])
-    all_estimates = estimate_all_providers(providers, tier, input_tokens, output_tokens, user_keys, cached_input_tokens)
+    at = resolve_now(now)
+    all_estimates = estimate_all_providers(providers, tier, input_tokens, output_tokens, user_keys,
+                                           cached_input_tokens, now=at)
 
     pool: list[CostEstimate] = []
     excluded_raw: list[tuple[CostEstimate, str]] = []
 
+    reserve = output_tokens if reserve_output_tokens is None else reserve_output_tokens
     for est in all_estimates:
         reason = _exclusion_reason(
             est,
             excluded_ids=excluded_ids,
             latency_sensitive=latency_sensitive,
             allowed_regions=allowed_regions,
-        )
+        ) or context_window_reason(
+            _context_window(providers, est), input_tokens, reserve)
         if reason:
             excluded_raw.append((est, reason))
         else:
@@ -127,6 +144,7 @@ def route(
             savings=None,
             tier=tier,
             latency_sensitive=latency_sensitive,
+            priced_at=at,
         )
 
     # Health-aware reordering (S8): keep the cost order, but sink providers that
@@ -170,6 +188,7 @@ def route(
         savings=savings,
         tier=tier,
         latency_sensitive=latency_sensitive,
+        priced_at=at,
     )
     decision.deprioritized = deprioritized
     # ranked_pool keeps its pre-SC3a meaning and type: provider_ids, each once,
@@ -198,7 +217,9 @@ def _excluded_rows(rows: list[tuple[CostEstimate, str]]) -> list[dict]:
     region, latency), so a provider listing several models in the tier gets one
     row: `model_id` is its first (cheapest) model, as for a one-model tier, and
     `model_ids` lists them all in ranked order. A one-model tier's row is
-    unchanged: no `model_ids`."""
+    unchanged: no `model_ids`. The context-window reason (SC4a) is per model and
+    names the window, so models of one provider sharing a window share a row;
+    a provider-level reason, checked first, always wins over it."""
     grouped: dict[tuple[str, str], list[str]] = {}
     for est, reason in rows:
         grouped.setdefault((est.provider_id, reason), []).append(est.model_id)
@@ -210,6 +231,29 @@ def _excluded_rows(rows: list[tuple[CostEstimate, str]]) -> list[dict]:
         row["reason"] = reason
         out.append(row)
     return out
+
+
+def context_window_reason(context_window: Optional[int], input_tokens: int,
+                          reserve_output_tokens: int) -> Optional[str]:
+    """SC4a context-window eligibility: a model is ineligible when the request's
+    input tokens (cached included) plus the output tokens it must leave room for
+    exceed its context_window. Exactly at the window still fits (strict >). A
+    model with no (or a zero) context_window is never excluded on this ground.
+    Model-level, unlike every other reason: only the models too small for the
+    request are excluded, never their whole provider."""
+    if not context_window:
+        return None
+    need = input_tokens + max(0, reserve_output_tokens)
+    if need > context_window:
+        return (f"prompt exceeds context window ({need:,} tokens incl. "
+                f"{max(0, reserve_output_tokens):,} reserved for output > {context_window:,})")
+    return None
+
+
+def _context_window(providers: dict, est: CostEstimate) -> Optional[int]:
+    prov = providers.get(est.provider_id)
+    model = prov.model_for(est.tier, est.model_id) if prov else None
+    return getattr(model, "context_window", None)
 
 
 def _unique(items) -> list:
