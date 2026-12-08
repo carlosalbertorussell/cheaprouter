@@ -227,7 +227,7 @@ def test_check_price_drift_tool_with_proposal(route_env, monkeypatch):
     out = json.loads(_run(s.arbitrage_check_price_drift(s.CheckPriceDriftInput(propose=True))))
     rep = out["report"]
     assert rep["any_drift"] is True
-    assert rep["summary"]["drifts"] == 1 and rep["summary"]["matches"] == 5
+    assert rep["summary"]["drifts"] == 1 and rep["summary"]["matches"] == 4   # 5 openrouter providers
     drifted = [p for p in rep["providers"] if p["status"] == "drift"]
     assert [p["provider_id"] for p in drifted] == ["openai"]
     ch = drifted[0]["changes"]
@@ -247,7 +247,7 @@ def test_check_price_drift_tool_no_proposal_without_drift(route_env, monkeypatch
     s = route_env.server
     out = json.loads(_run(s.arbitrage_check_price_drift(s.CheckPriceDriftInput(propose=True))))
     assert out["report"]["any_drift"] is False
-    assert out["report"]["summary"]["fetch_failures"] == 6
+    assert out["report"]["summary"]["fetch_failures"] == 5   # 5 openrouter providers
     assert "candidate_table" not in out
 
 

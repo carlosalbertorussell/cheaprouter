@@ -7,6 +7,27 @@ One task per unit, PARTIAL-honest over DONE-false, closures noted inline.
 
 ## Active
 
+### SC7 follow-up — DeepSeek drift check manual (2026-12-08)
+
+**Trigger:** the daily drift job flagged 9 significant DeepSeek changes (e.g.
+`deepseek-flash` 0.15/0.60/0.003 → 0.02/0.20/0.001). DeepSeek's own pricing page,
+checked the same day, still matches the table exactly (off-peak `deepseek-flash`
+0.15/0.60/0.003, `deepseek-v4-pro` 0.66/1.98/0.022; peak is 2x). **Cause:** OpenRouter
+serves DeepSeek's open-weights models through third-party hosts and lists their prices,
+which move around: `deepseek/deepseek-v4.1-flash-1017` shows a host's price, it also has
+`:batch` and `:tee` variants at other prices, and `deepseek/deepseek-v4-pro` names the
+older V4 Pro 0423. The match on 2026-11-28 was a coincidence. This is the same reason Groq
+was already manual.
+
+**Delivered:** `providers.deepseek.refresh` → `strategy: manual` with per-tier `sources`
+(the official pricing page); notes.deepseek and refresh_note say why. Tests: DeepSeek is
+manual, and the exact false-drift feed values are never proposed; provider counts updated
+(5 providers on the feed, 3 manual). README and MCPIZE_DOCS list DeepSeek as manual.
+Live drift check: 0 significant, manual = deepseek, groq, qwen. No price changed.
+
+**Owner action:** close any DeepSeek drift PR or `price-drift` issue the job opened before
+this merges. Check DeepSeek by hand at each price re-check, like Groq and Qwen.
+
 ### SEC1 — MCP SDK DoS fix (2026-12-08)
 
 **Trigger:** a scanner (Aikido) flagged a high-risk DoS in the `mcp` dependency.
