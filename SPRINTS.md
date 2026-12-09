@@ -209,6 +209,30 @@ changes in price history; cache-write surcharges (unchanged).
   safety margin, provider token counting where offered, or failover on a
   context-length 400.
 
+### SC1f — Groq repricing (2026-12-08)
+
+**Trigger:** the SC4 research agent noticed Groq's model pages no longer matched the
+table. Groq is a manual-checked provider (no usable OpenRouter feed), so the SC7 daily
+drift job never compares it and could not catch this. **Owner-checked 2026-12-08** on
+console.groq.com/docs/model/openai/*: `openai/gpt-oss-20b` 0.075/0.30/0.037 →
+0.17/0.36/0.09 and `openai/gpt-oss-120b` 0.15/0.60/0.075 → 0.33/0.71/0.17
+(input/output/cached per 1M). Same check: Mistral Small 4's cached-input price is now
+"-" on docs.mistral.ai, so its 0.015 cache rate is dropped.
+
+**Delivered:** prices.json (verified_by gains a leading sentence; verified_at stays
+2026-11-14), MCPIZE_LISTING regenerated, README/MCPIZE_DOCS winner paragraphs,
+CHANGELOG. **Winners moved** (every key, 1,000/500): fast Groq → Qwen qwen-flash,
+balanced Groq → DeepSeek deepseek-flash, powerful stays Groq gpt-oss-120b;
+latency_sensitive: fast → Anthropic claude-haiku-5-5, balanced/powerful Groq. Tests:
+health and failover tests pick the cheapest provider from `route()` instead of assuming
+Groq; the tie-break test uses a constructed Groq/DeepSeek tie (the shipped one is gone);
+the pre-SC3a and SC3b routing fixtures are unchanged and pinned against the table with
+the pre-SC1f prices put back; a new `shipped_routing_snapshot_sc1f.json` pins the
+repriced table; a test pins the new Groq prices and the dropped Mistral cache rate.
+
+**Follow-up:** Groq's manual check needs a calendar reminder (e.g. monthly, and at every
+price re-check), or a Groq-specific price source the drift job can read.
+
 ### SC7 follow-up — DeepSeek drift check manual (2026-12-08)
 
 **Trigger:** the daily drift job flagged 9 significant DeepSeek changes (e.g.

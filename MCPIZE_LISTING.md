@@ -82,9 +82,9 @@ Prices are USD per 1M tokens from `prices.json` (verified_at 2026-11-14, max_age
 | Google Gemini | balanced | gemini-4-hydrogen | 1.50 | 7.50 | 0.075 | re-read |
 | Google Gemini | powerful | gemini-3.1-pro-preview | 2.00 | 12.00 | 0.20 | re-read |
 | Google Gemini | powerful | gemini-4-neon | 3.00 | 15.00 | 0.15 | re-read |
-| Groq | fast | openai/gpt-oss-20b | 0.075 | 0.30 | 0.037 | re-read |
-| Groq | balanced/powerful | openai/gpt-oss-120b | 0.15 | 0.60 | 0.075 | re-read |
-| Mistral AI | fast | mistral-small-latest | 0.15 | 0.60 | 0.015 | re-read |
+| Groq | fast | openai/gpt-oss-20b | 0.17 | 0.36 | 0.09 | re-read |
+| Groq | balanced/powerful | openai/gpt-oss-120b | 0.33 | 0.71 | 0.17 | re-read |
+| Mistral AI | fast | mistral-small-latest | 0.15 | 0.60 | — | re-read |
 | Mistral AI | balanced/powerful | mistral-large-latest | 0.70 | 2.10 | 0.07 | re-read |
 | DeepSeek | fast/balanced | deepseek-flash | 0.15 | 0.60 | 0.003 | re-read |
 | DeepSeek | powerful | deepseek-v4-pro | 0.66 | 1.98 | 0.022 | re-read |
@@ -96,7 +96,7 @@ Prices are USD per 1M tokens from `prices.json` (verified_at 2026-11-14, max_age
 
 These are list prices at standard context. DeepSeek is encoded at off-peak rates (peak is about 2x), Qwen at the Singapore endpoint with qwen-plus at the non-thinking rate. See the `notes` in `prices.json` for every caveat. Your negotiated rates may differ.
 
-With every key supplied, no constraints and no cache, routing picks **Groq openai/gpt-oss-20b** for fast, **Groq openai/gpt-oss-120b** for balanced and **Groq openai/gpt-oss-120b** for powerful (1,000 input / 500 output tokens). Other volumes, cache hits, `latency_sensitive` or excluded providers can change the winner; `arbitrage_estimate_cost` shows it for your request.
+With every key supplied, no constraints and no cache, routing picks **Alibaba Qwen qwen-flash** for fast, **DeepSeek deepseek-flash** for balanced and **Groq openai/gpt-oss-120b** for powerful (1,000 input / 500 output tokens). Other volumes, cache hits, `latency_sensitive` or excluded providers can change the winner; `arbitrage_estimate_cost` shows it for your request.
 <!-- END GENERATED: prices -->
 
 ## 4. What an agent can't do here (why this is a checklist, not an automated update)

@@ -229,9 +229,11 @@ Health is scored on the server's global history, shared across every user,
 
 A tier is a price bucket of comparable models, not a guarantee they are equal.
 With every key supplied, no constraints and no cache, routing on the shipped table
-picks Groq openai/gpt-oss-20b (fast), Groq openai/gpt-oss-120b (balanced) and Groq
-openai/gpt-oss-120b (powerful) at 1,000 input / 500 output tokens.
-`tier_balanced` is an exact cost tie with DeepSeek deepseek-flash (both 0.15/0.60). Exact cost ties break on latency (lower first), then `provider_id`, then `model_id`, never on the order of `prices.json`, so Groq (us, ~180ms) wins over DeepSeek (cn, ~390ms).
+picks Qwen qwen-flash (fast), DeepSeek deepseek-flash (balanced) and Groq
+openai/gpt-oss-120b (powerful) at 1,000 input / 500 output tokens (Groq's repricing
+on 2026-12-08 took it off the fast and balanced tiers). Exact cost ties break on
+latency (lower first), then `provider_id`, then `model_id`, never on the order of
+`prices.json`.
 
 Budgets (`arbitrage_set_budget`) are alerts at 80% and 100%; they never block a
 request.

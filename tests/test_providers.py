@@ -83,14 +83,31 @@ def test_groq_off_models_shut_down_2026_08_16():
     # free and developer accounts (console.groq.com/docs/deprecations).
     ids = {m.model_id for ms in PROVIDERS["groq"].models.values() for m in ms}
     assert ids == {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
+    assert PROVIDERS["groq"].model_for("tier_fast").model_id == "openai/gpt-oss-20b"
+    for tier in ("tier_balanced", "tier_powerful"):
+        m = PROVIDERS["groq"].model_for(tier)
+        assert m.model_id == "openai/gpt-oss-120b"
+        assert m.context_window == 131072
+    # Prices are pinned in test_sc1f_groq_repriced_and_mistral_small_cache_dropped.
+
+
+def test_sc1f_groq_repriced_and_mistral_small_cache_dropped():
+    # SC1f (owner-checked 2026-12-08): Groq repriced on console.groq.com/docs/model/
+    # openai/* - gpt-oss-20b 0.075/0.30/0.037 -> 0.17/0.36/0.09, gpt-oss-120b
+    # 0.15/0.60/0.075 -> 0.33/0.71/0.17 (input/output/cached per 1M).
     fast = PROVIDERS["groq"].model_for("tier_fast")
     assert (fast.input_price_per_1m, fast.output_price_per_1m,
-            fast.cached_input_price_per_1m) == (0.075, 0.3, 0.037)
+            fast.cached_input_price_per_1m) == (0.17, 0.36, 0.09)
     for tier in ("tier_balanced", "tier_powerful"):
         m = PROVIDERS["groq"].model_for(tier)
         assert (m.input_price_per_1m, m.output_price_per_1m,
-                m.cached_input_price_per_1m) == (0.15, 0.6, 0.075)
-        assert m.context_window == 131072
+                m.cached_input_price_per_1m) == (0.33, 0.71, 0.17)
+    # Mistral Small 4's cached-input price now shows "-" on docs.mistral.ai, so no
+    # cache rate is modelled: cached tokens bill at the full 0.15 input rate.
+    small = PROVIDERS["mistral"].model_for("tier_fast")
+    assert small.model_id == "mistral-small-latest"
+    assert (small.input_price_per_1m, small.output_price_per_1m,
+            small.cached_input_price_per_1m) == (0.15, 0.6, None)
 
 
 def test_qwen_uses_singapore_endpoint():
