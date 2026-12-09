@@ -36,6 +36,15 @@ def _log(pid, name, success, session=None, transient=True, error="RateLimitError
 ALL_KEYS = {p: "k" for p in PROVIDERS}
 
 
+def _cheapest(tier="tier_fast"):
+    """The provider pure cost order picks with every key: the one whose health
+    the routing tests manipulate. Read from route(), never hard-coded, so these
+    tests pin the health mechanism, not whichever provider the shipped prices
+    happen to make cheapest."""
+    w = route(PROVIDERS, tier, 1000, 500, user_keys=ALL_KEYS, health_aware=False).winner
+    return w.provider_id, w.provider_name
+
+
 # ─── health scoring ───────────────────────────────────────────────────────────
 
 def test_no_history_means_no_snapshot(local_backend):
@@ -85,48 +94,54 @@ def test_mixed_success_rate(local_backend):
 # ─── health-aware routing ─────────────────────────────────────────────────────
 
 def test_unhealthy_provider_deprioritized_not_excluded(local_backend):
-    # Groq is the cheapest at tier_fast. Make it unhealthy; it must still be in
-    # the pool but no longer the winner.
+    # Make the cheapest tier_fast provider unhealthy; it must still be in the
+    # pool but no longer the winner.
+    pid, name = _cheapest()
     for _ in range(5):
-        _log("groq", "Groq", False)
+        _log(pid, name, False)
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
-    assert d.winner.provider_id != "groq"          # deprioritized
-    assert "groq" in d.deprioritized
+    assert d.winner.provider_id != pid             # deprioritized
+    assert pid in d.deprioritized
     # still eligible — not in excluded
-    assert all(e["provider_id"] != "groq" for e in d.excluded)
+    assert all(e["provider_id"] != pid for e in d.excluded)
 
 
 def test_health_aware_off_keeps_cheapest(local_backend):
+    pid, name = _cheapest()
     for _ in range(5):
-        _log("groq", "Groq", False)
+        _log(pid, name, False)
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=False)
-    assert d.winner.provider_id == "groq"          # pure cost order
+    assert d.winner.provider_id == pid             # pure cost order
     assert d.deprioritized == []
 
 
 def test_all_unhealthy_still_returns_a_winner(local_backend):
     # If every provider is unhealthy, routing must still pick one (cheapest).
-    for pid in ("groq", "qwen", "gemini", "mistral", "openai", "grok", "deepseek", "anthropic"):
+    cheapest, _ = _cheapest()
+    for pid in PROVIDERS:
         for _ in range(5):
             _log(pid, pid, False)
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
     assert d.winner is not None                     # never stranded
-    assert d.winner.provider_id == "groq"           # cheapest among all-unhealthy
+    assert d.winner.provider_id == cheapest         # cheapest among all-unhealthy
+    assert sorted(d.deprioritized) == sorted(PROVIDERS)
 
 
 def test_healthy_cheaper_beats_healthy_pricier(local_backend):
     # Sanity: with everyone healthy, health-aware routing == cost order.
-    _log("groq", "Groq", True)
+    pid, name = _cheapest()
+    _log(pid, name, True)
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
-    assert d.winner.provider_id == "groq"
+    assert d.winner.provider_id == pid
 
 
 def test_deprioritized_in_decision_dict(local_backend):
+    pid, name = _cheapest()
     for _ in range(5):
-        _log("groq", "Groq", False)
+        _log(pid, name, False)
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
     assert "deprioritized" in d.to_dict()
-    assert "groq" in d.to_dict()["deprioritized"]
+    assert pid in d.to_dict()["deprioritized"]
 
 
 # ─── ST5: abuse resistance ────────────────────────────────────────────────────
@@ -137,14 +152,15 @@ def _bad_key(pid="groq", name="Groq", session="mallory"):
 
 
 def test_bad_key_failures_from_one_session_never_count(local_backend):
+    pid, name = _cheapest()
     import health
     for _ in range(50):
-        _bad_key()
+        _bad_key(pid, name)
     snap = health.provider_health()
-    assert "groq" not in snap                      # ignored entirely, not scored
-    assert health.is_healthy("groq", snap)
+    assert pid not in snap                         # ignored entirely, not scored
+    assert health.is_healthy(pid, snap)
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
-    assert d.winner.provider_id == "groq" and d.deprioritized == []
+    assert d.winner.provider_id == pid and d.deprioritized == []
 
 
 def test_bad_request_failures_never_count(local_backend):
@@ -167,14 +183,15 @@ def test_bad_key_spam_cannot_flood_out_real_evidence(local_backend):
 
 
 def test_transient_failures_across_sessions_mark_unhealthy(local_backend):
+    pid, name = _cheapest()
     import health
     for i in range(6):
-        _log("groq", "Groq", False, session=f"caller-{i}")
+        _log(pid, name, False, session=f"caller-{i}")
     snap = health.provider_health()
-    assert snap["groq"]["healthy"] is False
-    assert snap["groq"]["sessions"] == 6
+    assert snap[pid]["healthy"] is False
+    assert snap[pid]["sessions"] == 6
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
-    assert d.winner.provider_id != "groq" and "groq" in d.deprioritized
+    assert d.winner.provider_id != pid and pid in d.deprioritized
 
 
 def test_one_session_spamming_transient_failures_is_capped(local_backend):
@@ -193,28 +210,30 @@ def test_one_session_spamming_transient_failures_is_capped(local_backend):
 def test_one_session_flooding_the_window_cannot_condemn(local_backend):
     # A flood big enough to push every other record out of the scan leaves only
     # the spammer's capped failures: one session, so not enough to condemn.
+    pid, name = _cheapest()
     import health
     for i in range(10):
-        _log("groq", "Groq", True, session=f"good-{i}")
+        _log(pid, name, True, session=f"good-{i}")
     for _ in range(health.HEALTH_WINDOW * health.HEALTH_SCAN_FACTOR + 50):
-        _log("groq", "Groq", False, session="spammer")
+        _log(pid, name, False, session="spammer")
     snap = health.provider_health()
-    assert snap["groq"]["samples"] == health.HEALTH_MAX_PER_SESSION
-    assert snap["groq"]["failing_sessions"] == 1
-    assert snap["groq"]["healthy"] is True
+    assert snap[pid]["samples"] == health.HEALTH_MAX_PER_SESSION
+    assert snap[pid]["failing_sessions"] == 1
+    assert snap[pid]["healthy"] is True
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
-    assert d.winner.provider_id == "groq" and d.deprioritized == []
+    assert d.winner.provider_id == pid and d.deprioritized == []
 
 
 def test_single_user_server_can_opt_back_in(local_backend, monkeypatch):
     # HEALTH_MIN_SESSIONS=1: one session's transient failures are enough.
+    pid, name = _cheapest()
     import health
     monkeypatch.setenv("HEALTH_MIN_SESSIONS", "1")
     for _ in range(5):
-        _log("groq", "Groq", False, session="only-me")
-    assert health.provider_health()["groq"]["healthy"] is False
+        _log(pid, name, False, session="only-me")
+    assert health.provider_health()[pid]["healthy"] is False
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
-    assert "groq" in d.deprioritized
+    assert pid in d.deprioritized
 
 
 def test_two_sessions_are_enough_by_default(local_backend):
@@ -352,11 +371,12 @@ def test_min_sessions_malformed_env_falls_back_to_transport_default(monkeypatch)
 
 def test_stdio_single_session_outage_deprioritizes(local_backend, monkeypatch):
     # Local stdio: every call is `anon`; its transient failures now count.
+    pid, name = _cheapest()
     import health, providers
     for _ in range(5):
-        _log("groq", "Groq", False, session="anon")
-    assert health.provider_health()["groq"]["healthy"] is True      # HTTP: needs 2
+        _log(pid, name, False, session="anon")
+    assert health.provider_health()[pid]["healthy"] is True      # HTTP: needs 2
     monkeypatch.setattr(providers, "_local_transport", True)          # read per call
-    assert health.provider_health()["groq"]["healthy"] is False
+    assert health.provider_health()[pid]["healthy"] is False
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys=ALL_KEYS, health_aware=True)
-    assert "groq" in d.deprioritized
+    assert pid in d.deprioritized

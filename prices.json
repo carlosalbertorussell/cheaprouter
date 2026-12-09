@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "verified_at": "2026-11-14",
-  "verified_by": "SC3b (2026-11-23, models added only): the owner checked six new models against each provider's pricing page and they matched - claude-fable-5-2, gpt-6.2-sol, gpt-6.2-astra, gemini-3.5-flash-lite, gemini-4-hydrogen (balanced) and gemini-4-neon (see the *_sc3b notes); existing rows were not re-read, so verified_at stays 2026-11-14. Prior: Verified 2026-11-14 (SC1e full price re-check) by the owner against each provider's official pricing page: all 8 providers now checked today - Anthropic, OpenAI, Gemini, Mistral, DeepSeek and Grok in SC1e, Groq and Qwen in SC1d (below). RE-READ, NO PRICE CHANGE on any input/output rate. OpenAI cache-read now modelled (gpt-6-luna 0.01, gpt-6.1-terra 0.05, gpt-6.1-sol 0.10, developers.openai.com/api/docs/pricing; cache-write not modelled). Context windows updated from the providers' model pages: Claude 5.5 Haiku/Sonnet/Opus 1000000 (platform.claude.com, '1M tokens'); gpt-6-luna/gpt-6.1-terra/gpt-6.1-sol 1050000; mistral-small-latest 256000 ('256k', conservative reading); mistral-large-latest 1000000; grok-4.3 1000000; grok-4.7 500000 and Gemini unchanged. Priced-page links refreshed for Anthropic, OpenAI, Gemini and Mistral. Not adopted (owner decisions): gemini-4-hydrogen, Ministral 3 3B/8B, and all promo prices. No number taken from OpenRouter or aggregators. Prior: Verified 2026-11-01 (SC1c catalog sweep) against each provider's current pricing pages. RE-READ & updated: OpenAI (gpt-4o-mini/gpt-4o/o3 all deprecated & off the pricing page -> migrated to gpt-6-luna/gpt-6.1-terra/gpt-6.1-sol, prices read from developers.openai.com; cache rates not published there, omitted; context_window carried, not re-read); Mistral (Large 3->Large 4 0.7/2.1, Small 4 cache 0.015/Large 4 cache 0.07 now modelled, docs.mistral.ai); DeepSeek (deepseek-v4-flash renamed deepseek-flash per api-docs.deepseek.com; off-peak prices identical); Grok (grok-4.6->grok-4.7 flagship, same price, docs.x.ai; grok-4.3 still listed, unchanged). RE-READ, NO CHANGE: Gemini (3.1-flash-lite 0.25/1.5 and 3.1-pro-preview 2/12 still current, ai.google.dev; gemini-4-argon flagship at promo 2/10 until Dec 1 then 4/20 - not adopted to avoid a promo-priced anchor). NOT RE-READ on 2026-11-01: Groq and Qwen (no priced page found then; both re-read 2026-11-14 in SC1d, below). Anthropic migrated to the 5.5 line (claude-haiku-5-5 / claude-sonnet-5-5 / claude-opus-5-5; IDs from platform.claude.com, prices from claude.com/pricing; 4.x now legacy, ~10x cheaper on Haiku). No number taken from OpenRouter or aggregators. Prior: 2026-10-12 (SC1b), 2026-09-05 (SC1). SC1d (2026-11-14, Groq and Qwen only; table-wide verified_at stays 2026-11-01 because the other six providers were not re-read): Groq MIGRATED - llama-3.1-8b-instant / llama-3.3-70b-versatile were shut down 2026-08-16 for free and developer accounts (console.groq.com/docs/deprecations) -> openai/gpt-oss-20b (fast, 0.075/0.30, cache 0.037) and openai/gpt-oss-120b (balanced+powerful, 0.15/0.60, cache 0.075), ctx 131072, prices re-read from the console.groq.com/docs/model/openai/* pages and checked by the owner on 2026-11-14; cache modelled because console.groq.com/docs/prompt-caching lists both models. Qwen RE-READ, NO PRICE CHANGE from alibabacloud.com/help/en/model-studio/model-pricing (Singapore): qwen-flash 0.05/0.40, qwen-plus 0.40/1.20 non-thinking, qwen-max 1.60/6.40 cache 0.32; priced-page link fixed (was /models, no prices); base_url switched to the Singapore host dashscope-intl.aliyuncs.com per alibabacloud.com/help/en/model-studio/base-url (dashscope.aliyuncs.com is China (Beijing)). Qwen context windows carried, not shown on either page.",
+  "verified_by": "Groq/Mistral fix (2026-12-08, owner-checked, prices only): Groq repriced on its console.groq.com/docs/model pages - openai/gpt-oss-20b 0.075/0.30/0.037 -> 0.17/0.36/0.09 and openai/gpt-oss-120b 0.15/0.60/0.075 -> 0.33/0.71/0.17 (input/output/cached per 1M); Mistral Small 4's cached-input price now shows '-' on docs.mistral.ai, so its cache rate is dropped (cached tokens bill at the full input rate, never advantaged). Other rows not re-read, so verified_at stays. Prior: SC3b (2026-11-23, models added only): the owner checked six new models against each provider's pricing page and they matched - claude-fable-5-2, gpt-6.2-sol, gpt-6.2-astra, gemini-3.5-flash-lite, gemini-4-hydrogen (balanced) and gemini-4-neon (see the *_sc3b notes); existing rows were not re-read, so verified_at stays 2026-11-14. Prior: Verified 2026-11-14 (SC1e full price re-check) by the owner against each provider's official pricing page: all 8 providers now checked today - Anthropic, OpenAI, Gemini, Mistral, DeepSeek and Grok in SC1e, Groq and Qwen in SC1d (below). RE-READ, NO PRICE CHANGE on any input/output rate. OpenAI cache-read now modelled (gpt-6-luna 0.01, gpt-6.1-terra 0.05, gpt-6.1-sol 0.10, developers.openai.com/api/docs/pricing; cache-write not modelled). Context windows updated from the providers' model pages: Claude 5.5 Haiku/Sonnet/Opus 1000000 (platform.claude.com, '1M tokens'); gpt-6-luna/gpt-6.1-terra/gpt-6.1-sol 1050000; mistral-small-latest 256000 ('256k', conservative reading); mistral-large-latest 1000000; grok-4.3 1000000; grok-4.7 500000 and Gemini unchanged. Priced-page links refreshed for Anthropic, OpenAI, Gemini and Mistral. Not adopted (owner decisions): gemini-4-hydrogen, Ministral 3 3B/8B, and all promo prices. No number taken from OpenRouter or aggregators. Prior: Verified 2026-11-01 (SC1c catalog sweep) against each provider's current pricing pages. RE-READ & updated: OpenAI (gpt-4o-mini/gpt-4o/o3 all deprecated & off the pricing page -> migrated to gpt-6-luna/gpt-6.1-terra/gpt-6.1-sol, prices read from developers.openai.com; cache rates not published there, omitted; context_window carried, not re-read); Mistral (Large 3->Large 4 0.7/2.1, Small 4 cache 0.015/Large 4 cache 0.07 now modelled, docs.mistral.ai); DeepSeek (deepseek-v4-flash renamed deepseek-flash per api-docs.deepseek.com; off-peak prices identical); Grok (grok-4.6->grok-4.7 flagship, same price, docs.x.ai; grok-4.3 still listed, unchanged). RE-READ, NO CHANGE: Gemini (3.1-flash-lite 0.25/1.5 and 3.1-pro-preview 2/12 still current, ai.google.dev; gemini-4-argon flagship at promo 2/10 until Dec 1 then 4/20 - not adopted to avoid a promo-priced anchor). NOT RE-READ on 2026-11-01: Groq and Qwen (no priced page found then; both re-read 2026-11-14 in SC1d, below). Anthropic migrated to the 5.5 line (claude-haiku-5-5 / claude-sonnet-5-5 / claude-opus-5-5; IDs from platform.claude.com, prices from claude.com/pricing; 4.x now legacy, ~10x cheaper on Haiku). No number taken from OpenRouter or aggregators. Prior: 2026-10-12 (SC1b), 2026-09-05 (SC1). SC1d (2026-11-14, Groq and Qwen only; table-wide verified_at stays 2026-11-01 because the other six providers were not re-read): Groq MIGRATED - llama-3.1-8b-instant / llama-3.3-70b-versatile were shut down 2026-08-16 for free and developer accounts (console.groq.com/docs/deprecations) -> openai/gpt-oss-20b (fast, 0.075/0.30, cache 0.037) and openai/gpt-oss-120b (balanced+powerful, 0.15/0.60, cache 0.075), ctx 131072, prices re-read from the console.groq.com/docs/model/openai/* pages and checked by the owner on 2026-11-14; cache modelled because console.groq.com/docs/prompt-caching lists both models. Qwen RE-READ, NO PRICE CHANGE from alibabacloud.com/help/en/model-studio/model-pricing (Singapore): qwen-flash 0.05/0.40, qwen-plus 0.40/1.20 non-thinking, qwen-max 1.60/6.40 cache 0.32; priced-page link fixed (was /models, no prices); base_url switched to the Singapore host dashscope-intl.aliyuncs.com per alibabacloud.com/help/en/model-studio/base-url (dashscope.aliyuncs.com is China (Beijing)). Qwen context windows carried, not shown on either page.",
   "max_age_days": 45,
   "currency": "USD",
   "unit": "per_1m_tokens",
@@ -228,24 +228,24 @@
       "models": {
         "tier_fast": {
           "model_id": "openai/gpt-oss-20b",
-          "input_price_per_1m": 0.075,
-          "output_price_per_1m": 0.3,
+          "input_price_per_1m": 0.17,
+          "output_price_per_1m": 0.36,
           "context_window": 131072,
-          "cached_input_price_per_1m": 0.037
+          "cached_input_price_per_1m": 0.09
         },
         "tier_balanced": {
           "model_id": "openai/gpt-oss-120b",
-          "input_price_per_1m": 0.15,
-          "output_price_per_1m": 0.6,
+          "input_price_per_1m": 0.33,
+          "output_price_per_1m": 0.71,
           "context_window": 131072,
-          "cached_input_price_per_1m": 0.075
+          "cached_input_price_per_1m": 0.17
         },
         "tier_powerful": {
           "model_id": "openai/gpt-oss-120b",
-          "input_price_per_1m": 0.15,
-          "output_price_per_1m": 0.6,
+          "input_price_per_1m": 0.33,
+          "output_price_per_1m": 0.71,
           "context_window": 131072,
-          "cached_input_price_per_1m": 0.075
+          "cached_input_price_per_1m": 0.17
         }
       },
       "refresh": {
@@ -268,8 +268,7 @@
           "model_id": "mistral-small-latest",
           "input_price_per_1m": 0.15,
           "output_price_per_1m": 0.6,
-          "context_window": 256000,
-          "cached_input_price_per_1m": 0.015
+          "context_window": 256000
         },
         "tier_balanced": {
           "model_id": "mistral-large-latest",
