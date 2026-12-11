@@ -4,9 +4,27 @@ Pricing utilities for cheaprouter.
 Cost calculation, comparison tables, and savings reporting.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Optional
+from bands import PriceBand, to_utc
 from providers import ProviderConfig, ModelConfig, VALID_TIERS, resolve_api_key
+
+
+def now() -> datetime:
+    """The pricing clock (SC4a): the current time in UTC.
+
+    The ONLY place cheaprouter reads the wall clock to choose a time-of-day price
+    band. A request captures it once (server.py, at request start) and passes the
+    same instant to routing, actual cost and savings, so the estimate and the
+    actual bill use the same band. Tests replace this function (or pass `now=`)
+    to pin the clock."""
+    return datetime.now(timezone.utc)
+
+
+def resolve_now(at: Optional[datetime] = None) -> datetime:
+    """`at` in UTC, or the pricing clock (now()) when `at` is None."""
+    return to_utc(at) if at is not None else to_utc(now())
 
 
 @dataclass
@@ -24,7 +42,8 @@ class CostEstimate:
     latency_ms: int
     is_configured: bool
     cached_input_tokens: int = 0          # of input_tokens, how many were cache hits (S3)
-    cache_supported: bool = False         # does this model have a cache-hit price?
+    cache_supported: bool = False         # do the applied rates have a cache-hit price?
+    price_band: PriceBand = field(default_factory=PriceBand)   # which band priced this (SC4a)
 
     @classmethod
     def compute(
@@ -37,20 +56,28 @@ class CostEstimate:
         output_tokens: int,
         user_keys: dict[str, str],
         cached_input_tokens: int = 0,
+        now: Optional[datetime] = None,
     ) -> "CostEstimate":
-        # Split input into fresh vs cached. Cached tokens are billed at the model's
-        # cache-hit price when it has one; otherwise they fall back to the full input
-        # price (a provider with no cache discount is never wrongly advantaged). (S3)
+        # Price bands (SC4a): the rates are the model's base prices unless a time
+        # band contains `now` or the prompt (input_tokens, cached included) exceeds
+        # a prompt tier's threshold; see bands.py. `now` defaults to the pricing
+        # clock; callers pricing one request pass the instant they captured.
+        rates, band = model.rates_for(input_tokens, resolve_now(now))
+
+        # Split input into fresh vs cached. Cached tokens are billed at the applied
+        # rates' cache-hit price when they have one; otherwise they fall back to the
+        # applied input price (a provider, or a band, with no cache discount is
+        # never wrongly advantaged). (S3, SC4a)
         cached = max(0, min(cached_input_tokens, input_tokens))
         fresh = input_tokens - cached
-        cache_supported = model.cached_input_price_per_1m is not None
-        cache_rate = model.cached_input_price_per_1m if cache_supported else model.input_price_per_1m
+        cache_supported = rates.cached_input_price_per_1m is not None
+        cache_rate = rates.cached_input_price_per_1m if cache_supported else rates.input_price_per_1m
 
         input_cost = (
-            (fresh / 1_000_000) * model.input_price_per_1m
+            (fresh / 1_000_000) * rates.input_price_per_1m
             + (cached / 1_000_000) * cache_rate
         )
-        output_cost = (output_tokens / 1_000_000) * model.output_price_per_1m
+        output_cost = (output_tokens / 1_000_000) * rates.output_price_per_1m
         return cls(
             provider_id=provider_id,
             provider_name=provider.name,
@@ -66,6 +93,7 @@ class CostEstimate:
             is_configured=bool(resolve_api_key(provider_id, user_keys)),
             cached_input_tokens=cached,
             cache_supported=cache_supported,
+            price_band=band,
         )
 
     def to_dict(self) -> dict:
@@ -84,6 +112,8 @@ class CostEstimate:
             "is_configured": self.is_configured,
             "cached_input_tokens": self.cached_input_tokens,
             "cache_supported": self.cache_supported,
+            # SC4a: the band that priced this estimate; null on an axis = base prices.
+            "price_band": self.price_band.to_dict(),
         }
 
 
@@ -100,6 +130,7 @@ def estimate_all_providers(
     output_tokens: int,
     user_keys: dict[str, str] = None,
     cached_input_tokens: int = 0,
+    now: Optional[datetime] = None,
 ) -> list[CostEstimate]:
     """
     Compute cost estimates for every (provider, model) pair at a given tier,
@@ -125,9 +156,13 @@ def estimate_all_providers(
          separate them). Before SC3a no two estimates shared a provider_id, so
          this key never decides between single-model providers and the order
          of a single-model table is unchanged.
+
+    Every estimate is priced at the same instant (SC4a): `now`, or the pricing
+    clock read once here, so a time band can't start halfway through a ranking.
     """
     if user_keys is None:
         user_keys = {}
+    at = resolve_now(now)
     if tier not in VALID_TIERS:
         raise ValueError(f"Invalid tier '{tier}'. Must be one of: {sorted(VALID_TIERS)}")
 
@@ -144,6 +179,7 @@ def estimate_all_providers(
                     output_tokens=output_tokens,
                     user_keys=user_keys,
                     cached_input_tokens=cached_input_tokens,
+                    now=at,
                 )
             )
 
@@ -166,14 +202,19 @@ def compute_savings(chosen: CostEstimate, baseline: CostEstimate) -> dict:
     }
 
 
-def format_pricing_table(estimates: list[CostEstimate]) -> str:
-    """Render a markdown table of all provider estimates for a given tier."""
+def format_pricing_table(estimates: list[CostEstimate], too_small=frozenset()) -> str:
+    """Render a markdown table of all provider estimates for a given tier.
+    `too_small` holds the (provider_id, model_id) pairs whose context window
+    can't hold the request (SC4a): their Configured cell says so, key or not."""
     lines = [
         "| # | Provider | Region | Model | Input cost | Output cost | Total | Latency | Configured |",
         "|---|----------|--------|-------|-----------|------------|-------|---------|------------|",
     ]
     for i, e in enumerate(estimates, 1):
-        configured = "✅" if e.is_configured else "⚠️ no key"
+        if (e.provider_id, e.model_id) in too_small:
+            configured = "⛔ too small (✅ key)" if e.is_configured else "⛔ too small (no key)"
+        else:
+            configured = "✅" if e.is_configured else "⚠️ no key"
         lines.append(
             f"| {i} | {e.provider_name} | {e.region.upper()} | `{e.model_id}` "
             f"| ${e.input_cost_usd:.6f} | ${e.output_cost_usd:.6f} "

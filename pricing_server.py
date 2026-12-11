@@ -36,6 +36,7 @@ _PORT = int(os.environ.get("PRICING_PORT", os.environ.get("PORT", 8082)))
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field, ConfigDict
 
+from bands import bands_view
 from pricing_table import raw_table, price_table_status, table_provenance, is_stale, age_days
 from providers import PROVIDERS, VALID_TIERS
 from provenance import Tier
@@ -159,6 +160,9 @@ def _price_block(m) -> dict:
     }
     if m.cached_input_price_per_1m is not None:
         price["cached_input_price_per_1m"] = m.cached_input_price_per_1m
+    # SC4a: a model's price bands, when it has any (the prices above are its base
+    # prices, which apply outside every band). Absent for a model without bands.
+    price.update(bands_view(m.time_bands, m.prompt_tiers))
     return price
 
 
@@ -194,6 +198,7 @@ async def pricing_list(params: PricingListInput) -> str:
             }
             if m.cached_input_price_per_1m is not None:
                 entry["cached_input_price_per_1m"] = m.cached_input_price_per_1m
+            entry.update(bands_view(m.time_bands, m.prompt_tiers))   # SC4a, when present
             rows.append(entry)
     return json.dumps({"provenance": _table_prov_block(), "count": len(rows), "prices": rows}, indent=2)
 

@@ -18,6 +18,15 @@ Crucially this module NEVER writes prices.json and NEVER advances verified_at.
 It proposes; a human disposes. propose_updated_table() returns a *candidate* dict
 for review — applying it is a deliberate, separate, human step. This keeps the
 handover's hard rule intact: no invented or silently-guessed prices.
+
+Price bands (SC4a): only a model's BASE prices (input, output, cache read) are
+compared with the feed. Its `time_bands` / `prompt_tiers` are never drift-checked,
+because the OpenRouter feed carries one price per model and has no bands; a human
+checks them on the provider's page. A proposal changes only the base fields it
+names and copies every band unchanged, and the fingerprint covers base-price
+changes only, so a table without bands fingerprints exactly as before. When a
+significant change lands on a model that has bands, the PR checklist adds a line
+asking the verifier to re-check its bands too.
 """
 
 from __future__ import annotations
@@ -595,6 +604,25 @@ def build_sla_report(report: dict, table: dict, today: date,
         "manual": cls["manual"],
         "fingerprint": drift_fingerprint(cls["significant"], table),
     })
+    banded = _banded_changes(cls["significant"], table)
+    if banded:   # SC4a: only for tables with bands, so other reports are unchanged
+        out["banded_models"] = banded
+    return out
+
+
+def _banded_changes(significant: list, table: dict) -> list:
+    """{provider, tier, model_id} of each significantly drifting model that has
+    price bands (not drift-checked; see the module doc), each once, in order."""
+    from bands import has_bands
+    out = []
+    for c in significant:
+        try:
+            m = _target_model(table, c["provider"], c["tier"], c.get("model_id"))
+        except KeyError:
+            continue
+        item = {"provider": c["provider"], "tier": c["tier"], "model_id": m.get("model_id")}
+        if has_bands(m) and item not in out:
+            out.append(item)
     return out
 
 
@@ -681,6 +709,11 @@ def render_drift_markdown(sla: dict, pricing_urls: dict) -> str:
         url = pricing_urls.get(c["provider"]) or "(no pricing URL in prices.json)"
         lines.append(f"- [ ] {c['provider']} {c['tier']} `{c['model_id']}` `{c['field']}`: "
                      f"{_fmt_price(c['table'])} → {_fmt_price(c['feed'])}, check on {url}")
+    for b in sla.get("banded_models", []):
+        url = pricing_urls.get(b["provider"]) or "(no pricing URL in prices.json)"
+        lines.append(f"- [ ] {b['provider']} {b['tier']} `{b['model_id']}` has price bands "
+                     f"(time_bands / prompt_tiers), which the feed does not carry and this PR "
+                     f"leaves unchanged: re-check them on {url}")
     lines.append("- [ ] `verified_at` and `verified_by` updated by a human after checking")
 
     if sla["expiry_warning"]:

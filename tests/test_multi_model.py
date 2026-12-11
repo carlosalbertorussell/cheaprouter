@@ -196,6 +196,8 @@ def test_cache_split_can_flip_the_winning_model_within_a_provider():
     # alpha-mini gets a deep cache discount; alpha-nano none.
     t["providers"]["alpha"]["models"]["tier_fast"][0]["cached_input_price_per_1m"] = 0.001
     t["providers"]["alpha"]["models"]["tier_fast"][1].pop("cached_input_price_per_1m")
+    for m in t["providers"]["alpha"]["models"]["tier_fast"]:
+        m["context_window"] = 1_000_000   # room for the 100K prompt (SC4a context check)
     reg = registry(t)
     plain = route(reg, "tier_fast", 100_000, 10, user_keys={"alpha": FAKE}, health_aware=False)
     cached = route(reg, "tier_fast", 100_000, 10, user_keys={"alpha": FAKE}, health_aware=False,

@@ -20,10 +20,14 @@ guard makes the gap visible and blocks routing until prices are re-verified.
 from __future__ import annotations
 
 import json
+import math
 import os
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+from bands import BandError, validate_model_bands
+
 
 def _prices_file() -> Path:
     return Path(os.getenv("ARBITRAGE_PRICES_FILE", str(Path(__file__).parent / "prices.json")))
@@ -70,6 +74,12 @@ def find_model(entry, model_id: str) -> Optional[dict]:
     return None
 
 
+def _is_price(v) -> bool:
+    """A finite, non-negative number (booleans rejected)."""
+    return (not isinstance(v, bool) and isinstance(v, (int, float))
+            and math.isfinite(v) and v >= 0)
+
+
 def validate_providers(providers: dict) -> None:
     """Validate every provider's models (and its refresh ids). Raises
     PriceTableError on the first problem; never repairs anything."""
@@ -96,8 +106,15 @@ def validate_providers(providers: dict) -> None:
                 if not isinstance(m["model_id"], str) or not m["model_id"]:
                     raise PriceTableError(f"{where} has invalid model_id: {m['model_id']!r}")
                 for f in ("input_price_per_1m", "output_price_per_1m"):
-                    if not isinstance(m[f], (int, float)) or m[f] < 0:
+                    if not _is_price(m[f]):
                         raise PriceTableError(f"{where} has invalid {f}: {m[f]!r}")
+                cached = m.get("cached_input_price_per_1m")
+                if cached is not None and not _is_price(cached):
+                    raise PriceTableError(f"{where} has invalid cached_input_price_per_1m: {cached!r}")
+                try:
+                    validate_model_bands(m)   # SC4a: optional time_bands / prompt_tiers
+                except BandError as exc:
+                    raise PriceTableError(f"{where} model '{m['model_id']}' {exc}") from exc
                 if m["model_id"] in seen:
                     raise PriceTableError(f"Provider '{pid}' tier '{tier}' lists model_id "
                                           f"'{m['model_id']}' more than once.")
