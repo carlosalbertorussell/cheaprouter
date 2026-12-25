@@ -29,7 +29,13 @@ def test_get_includes_cache_when_present():
 
 def test_get_omits_cache_when_absent():
     out = json.loads(_run(ps.pricing_get(ps.PricingGetInput(provider="qwen", tier="tier_fast"))))
-    assert "cached_input_price_per_1m" not in out["price_per_1m_usd"]  # qwen-flash cache not modelled
+    # Qwen fast lists qwen-flash and qwen3.7-flash (SC1g); neither cache is modelled.
+    assert [m["model_id"] for m in out["models"]] == ["qwen-flash", "qwen3.7-flash"]
+    for m in out["models"]:
+        assert "cached_input_price_per_1m" not in m["price_per_1m_usd"], m["model_id"]
+    out = json.loads(_run(ps.pricing_get(ps.PricingGetInput(provider="qwen", tier="tier_balanced"))))
+    assert out["model_id"] == "qwen-plus"
+    assert "cached_input_price_per_1m" not in out["price_per_1m_usd"]
 
 
 def test_get_unknown_provider():
@@ -49,14 +55,14 @@ def test_get_unknown_tier():
 def test_list_all_providers():
     out = json.loads(_run(ps.pricing_list(ps.PricingListInput())))
     # one row per (provider, tier, model): 8 providers x 3 tiers, plus the six
-    # models SC3b added (Anthropic 1, OpenAI 2, Gemini 3)
-    assert out["count"] == 8 * 3 + 6
+    # models SC3b added (Anthropic 1, OpenAI 2, Gemini 3) and qwen3.7-flash (SC1g)
+    assert out["count"] == 8 * 3 + 6 + 1
     assert out["provenance"]["tier"] == "verified"
 
 
 def test_list_tier_filter():
     out = json.loads(_run(ps.pricing_list(ps.PricingListInput(tier="tier_fast"))))
-    assert out["count"] == 9   # Gemini lists two fast models (SC3b)
+    assert out["count"] == 10   # Gemini (SC3b) and Qwen (SC1g) list two fast models
     assert all(r["tier"] == "tier_fast" for r in out["prices"])
 
 

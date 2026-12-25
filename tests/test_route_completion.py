@@ -25,9 +25,12 @@ def _set_prices(t):
     m = t["providers"]["mistral"]["models"]["tier_fast"]
     m.update(input_price_per_1m=2.0, output_price_per_1m=3.0)
     m.pop("cached_input_price_per_1m", None)
-    # Room for the 1M-token hand-computed requests below (SC4a context check).
+    # Room for the 1M-token hand-computed requests below (SC4a context check),
+    # and flat prices: the shipped gpt-6-luna has a prompt tier above 272K (SC4b).
     for x in (g, o, m):
         x["context_window"] = 2_000_000
+        x.pop("prompt_tiers", None)
+        x.pop("time_bands", None)
 
 
 @pytest.fixture

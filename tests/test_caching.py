@@ -94,9 +94,13 @@ def test_heavy_caching_can_flip_winner():
 def test_cache_heavy_fast_luna_haiku_tie_breaks_to_anthropic():
     # gpt-6-luna and claude-haiku-5-5 are both 0.10/0.50, cache 0.01 (SC1e), so a
     # cache-heavy fast request is an exact tie; equal latency, so provider_id decides.
+    # qwen3.7-flash (SC1g, 0.03/0.13, no cache rate) is cheaper still, even with
+    # every cached token at its full input rate: 0.000365 vs 0.00044.
     d = route(PROVIDERS, "tier_fast", 10000, 500, user_keys=ALL_KEYS,
               health_aware=False, cached_input_tokens=9000)
-    assert d.ranked_pool[:2] == ["anthropic", "openai"]
+    assert (d.winner.provider_id, d.winner.model_id, d.winner.total_cost_usd) == \
+        ("qwen", "qwen3.7-flash", 0.000365)
+    assert d.ranked_pool[:3] == ["qwen", "anthropic", "openai"]
     a = _est("anthropic", "tier_fast", 10000, 500, 9000)
     o = _est("openai", "tier_fast", 10000, 500, 9000)
     assert abs(a.total_cost_usd - o.total_cost_usd) < 1e-12

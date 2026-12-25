@@ -64,7 +64,7 @@ claude-haiku-5-5, gpt-6-luna, deepseek-flash — not retired IDs).
 ## 3. Current verified pricing (for the listing / a pricing tab)
 
 <!-- BEGIN GENERATED: prices (scripts/gen_listing.py) -->
-Prices are USD per 1M tokens from `prices.json` (verified_at 2026-11-14, max_age_days 45). Cache = the cache-read rate cheaprouter models; — means cached tokens are billed at the full input rate.
+Prices are USD per 1M tokens from `prices.json` (verified_at 2026-12-25, max_age_days 45). Cache = the cache-read rate cheaprouter models; — means cached tokens are billed at the full input rate.
 
 | Provider | Tier | Model | Input | Output | Cache | Status |
 |----------|------|-------|------:|-------:|------:|--------|
@@ -89,14 +89,32 @@ Prices are USD per 1M tokens from `prices.json` (verified_at 2026-11-14, max_age
 | DeepSeek | fast/balanced | deepseek-flash | 0.15 | 0.60 | 0.003 | re-read |
 | DeepSeek | powerful | deepseek-v4-pro | 0.66 | 1.98 | 0.022 | re-read |
 | Alibaba Qwen | fast | qwen-flash | 0.05 | 0.40 | — | re-read |
+| Alibaba Qwen | fast | qwen3.7-flash | 0.03 | 0.13 | — | re-read |
 | Alibaba Qwen | balanced | qwen-plus | 0.40 | 1.20 | — | re-read |
 | Alibaba Qwen | powerful | qwen-max | 1.60 | 6.40 | 0.32 | re-read |
 | xAI Grok | fast/balanced | grok-4.3 | 1.25 | 2.50 | 0.20 | re-read |
 | xAI Grok | powerful | grok-4.7 | 2.00 | 6.00 | 0.50 | re-read |
 
+**Price bands** (USD per 1M tokens, input/output[/cache], or a multiple of the row's prices; the table shows base prices, which apply outside every band; times are UTC, start inclusive, end exclusive; "above N tokens" means a prompt of more than N input tokens, billed whole at that rate; a band without its own cache rate bills cached tokens at that band's input rate, not the base cache rate):
+
+- Anthropic claude-haiku-5-5 (fast): above 100K tokens: 5x
+- OpenAI gpt-6-luna (fast): above 272K tokens: 0.20/0.75/0.02
+- OpenAI gpt-6.1-terra (balanced): above 272K tokens: 2.00/7.50/0.10
+- OpenAI gpt-6.1-sol (powerful): above 272K tokens: 4.00/15.00/0.20
+- OpenAI gpt-6.2-sol (powerful): above 272K tokens: 4.00/15.00/0.20
+- OpenAI gpt-6.2-astra (powerful): above 272K tokens: 16.00/60.00/0.80
+- Google Gemini gemini-3.1-pro-preview (powerful): above 200K tokens: 4.00/18.00/0.40
+- DeepSeek deepseek-flash (fast/balanced): 2x 01:00–04:00, 06:00–10:00 UTC Mon–Fri
+- DeepSeek deepseek-v4-pro (powerful): 2x 01:00–04:00, 06:00–10:00 UTC Mon–Fri
+- Alibaba Qwen qwen-flash (fast): above 256K tokens: 5x
+- Alibaba Qwen qwen3.7-flash (fast): above 32K tokens: 0.10/0.40; above 256K tokens: 0.20/0.80
+- Alibaba Qwen qwen-plus (balanced): above 256K tokens: 3x
+- xAI Grok grok-4.3 (fast/balanced): above 199,999 tokens: 2x
+- xAI Grok grok-4.7 (powerful): above 199,999 tokens: 2x
+
 These are list prices at standard context. DeepSeek is encoded at off-peak rates (peak is about 2x), Qwen at the Singapore endpoint with qwen-plus at the non-thinking rate. See the `notes` in `prices.json` for every caveat. Your negotiated rates may differ.
 
-With every key supplied, no constraints and no cache, routing picks **Alibaba Qwen qwen-flash** for fast, **DeepSeek deepseek-flash** for balanced and **Groq openai/gpt-oss-120b** for powerful (1,000 input / 500 output tokens). Other volumes, cache hits, `latency_sensitive` or excluded providers can change the winner; `arbitrage_estimate_cost` shows it for your request.
+With every key supplied, no constraints and no cache, routing picks **Alibaba Qwen qwen3.7-flash** for fast, **DeepSeek deepseek-flash** for balanced and **Groq openai/gpt-oss-120b** for powerful (1,000 input / 500 output tokens). Other volumes, cache hits, `latency_sensitive` or excluded providers can change the winner; `arbitrage_estimate_cost` shows it for your request. These winners use base prices, outside every time band; at peak times routing prices the band.
 <!-- END GENERATED: prices -->
 
 ## 4. What an agent can't do here (why this is a checklist, not an automated update)

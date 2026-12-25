@@ -63,7 +63,8 @@ def prices_file(tmp_path, monkeypatch):
     pf = tmp_path / "prices.json"
     pf.write_text(REAL_TEXT, encoding="utf-8")
     monkeypatch.setenv("ARBITRAGE_PRICES_FILE", str(pf))
-    monkeypatch.setattr(drift_check, "_today", lambda: date(2026, 11, 20))
+    # 6 days after the SC1g verification (2026-12-25), 39 days before expiry.
+    monkeypatch.setattr(drift_check, "_today", lambda: date(2026, 12, 31))
     return pf
 
 
@@ -294,7 +295,7 @@ def test_cli_exit_0_no_drift(prices_file, tmp_path, monkeypatch):
     data = json.loads(js.read_text())
     assert data["significant"] == [] and data["minor"] == [] and data["fetch_failed"] == []
     assert data["manual"] == ["deepseek", "groq", "qwen"]   # DeepSeek manual since 2026-12-08
-    assert data["expires_on"] == "2026-12-29" and data["days_to_expiry"] == 39
+    assert data["expires_on"] == "2027-02-08" and data["days_to_expiry"] == 39
     assert data["expiry_warning"] is False and data["threshold_pct"] == 5.0
     assert set(data) == {"checked_at", "verified_at", "max_age_days", "expires_on",
                          "days_to_expiry", "expiry_warning", "threshold_pct", "significant",
@@ -365,7 +366,7 @@ def test_cli_exit_2_when_feed_fails_everywhere(prices_file, tmp_path, monkeypatc
     data = json.loads(js.read_text())
     assert len(data["fetch_failed"]) == 5 and data["significant"] == []   # 5 openrouter providers
     # The table is valid, so the expiry fields are there for drift_pr.py to act on.
-    assert data["expires_on"] == "2026-12-29" and "expiry_warning" in data
+    assert data["expires_on"] == "2027-02-08" and "expiry_warning" in data
     assert md.exists() and not prop.exists()
 
 
@@ -410,7 +411,7 @@ def test_cli_bad_arguments_exit_1(capsys):
 
 def test_cli_expiry_warning_does_not_change_exit_code(prices_file, tmp_path, monkeypatch):
     _stub_feed(monkeypatch, _feed_for(REAL))
-    monkeypatch.setattr(drift_check, "_today", lambda: date(2026, 12, 25))
+    monkeypatch.setattr(drift_check, "_today", lambda: date(2027, 2, 4))
     code, js, md, prop = _run(tmp_path, "--expiry-warn-days", "5")
     assert code == 0
     data = json.loads(js.read_text())

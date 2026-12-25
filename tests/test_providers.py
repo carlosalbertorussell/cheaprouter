@@ -172,11 +172,11 @@ def test_sc3b_models_owner_verified_2026_11_23():
                 m.cached_input_price_per_1m, m.context_window)
                for m in PROVIDERS[pid].models_for(tier)]
         assert got == rows, (pid, tier)
-    # every other tier still lists one model
+    # every other tier still lists one model, except Qwen fast (SC1g adds qwen3.7-flash)
     multi = {(pid, tier) for pid, p in PROVIDERS.items()
              for tier, ms in p.models.items() if len(ms) > 1}
-    assert multi == set(want)
-    assert sum(len(ms) for p in PROVIDERS.values() for ms in p.models.values()) == 8 * 3 + 6
+    assert multi == set(want) | {("qwen", "tier_fast")}
+    assert sum(len(ms) for p in PROVIDERS.values() for ms in p.models.values()) == 8 * 3 + 6 + 1
 
 
 def test_sc3b_models_are_drift_checked_by_their_own_openrouter_ids():
@@ -255,3 +255,80 @@ def test_gpt_6_2_sol_ties_gpt_6_1_sol_and_the_older_id_ranks_first():
                                                           "gpt-6.2-astra"]
     sol = {e.model_id: e.total_cost_usd for e in d.all_estimates if e.provider_id == "openai"}
     assert d.winner.model_id == "gpt-6.1-sol" and sol["gpt-6.1-sol"] == sol["gpt-6.2-sol"]
+
+
+def _rates(pid, tier, model_id, input_tokens, now):
+    from datetime import timezone
+    r, band = PROVIDERS[pid].model_for(tier, model_id).rates_for(
+        input_tokens, now.replace(tzinfo=timezone.utc))
+    return (r.input_price_per_1m, r.output_price_per_1m, r.cached_input_price_per_1m), band.to_dict()
+
+
+def test_sc1g_qwen37_flash_and_qwen_plus_window_owner_verified_2026_12_25():
+    # SC1g: qwen3.7-flash joins Qwen's tier_fast after qwen-flash, which stays
+    # first and unchanged; qwen-plus's window is 1M (was 131072). No cache rate
+    # is modelled for either Flash model.
+    from pricing_table import raw_table
+    fast = PROVIDERS["qwen"].models_for("tier_fast")
+    assert [(m.model_id, m.input_price_per_1m, m.output_price_per_1m,
+             m.cached_input_price_per_1m, m.context_window) for m in fast] == [
+        ("qwen-flash", 0.05, 0.4, None, 1000000),
+        ("qwen3.7-flash", 0.03, 0.13, None, 1000000)]
+    plus = PROVIDERS["qwen"].model_for("tier_balanced")
+    assert (plus.model_id, plus.input_price_per_1m, plus.output_price_per_1m,
+            plus.context_window) == ("qwen-plus", 0.4, 1.2, 1000000)
+    url = "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
+    t = raw_table()
+    assert t["providers"]["qwen"]["refresh"] == {"strategy": "manual", "sources": {
+        "tier_fast": {"qwen-flash": url, "qwen3.7-flash": url},
+        "tier_balanced": url, "tier_powerful": url}}
+    assert t["pricing_urls"]["grok"] == "https://docs.grok.com/developers/pricing"
+    assert t["verified_at"] == "2026-12-25" and t["verified_by"].startswith("SC1g (2026-12-25")
+    assert "Prior: Groq/Mistral fix (2026-12-08" in t["verified_by"]   # history kept
+    assert "DeepSeek-V4.1-Flash-1214" in t["notes"]["deepseek"]
+    assert "2026-07-21" in t["notes"]["qwen_sc1g"] and "2027-03-01" in t["notes"]["qwen_sc1g"]
+
+
+def test_sc4b_prompt_tier_boundaries_are_strictly_greater():
+    from datetime import datetime
+    off = datetime(2026, 12, 28, 15, 0)
+    base = {"time": None, "prompt_tier_above": None}
+    # qwen3.7-flash: 32000 pays base, 32001 the first tier, 256001 the second.
+    assert _rates("qwen", "tier_fast", "qwen3.7-flash", 32000, off) == ((0.03, 0.13, None), base)
+    assert _rates("qwen", "tier_fast", "qwen3.7-flash", 32001, off) == \
+        ((0.1, 0.4, None), {"time": None, "prompt_tier_above": 32000})
+    assert _rates("qwen", "tier_fast", "qwen3.7-flash", 256000, off)[0] == (0.1, 0.4, None)
+    assert _rates("qwen", "tier_fast", "qwen3.7-flash", 256001, off) == \
+        ((0.2, 0.8, None), {"time": None, "prompt_tier_above": 256000})
+    # xAI bills from 200k inclusive ("reaches"): 199999 is base, 200000 long context.
+    assert _rates("grok", "tier_powerful", "grok-4.7", 199999, off) == ((2.0, 6.0, 0.5), base)
+    assert _rates("grok", "tier_powerful", "grok-4.7", 200000, off)[0] == (4.0, 12.0, 1.0)
+    assert _rates("grok", "tier_fast", "grok-4.3", 200000, off)[0] == (2.5, 5.0, 0.4)
+    # The others step strictly above their documented threshold.
+    for pid, tier, mid, n, base_r, band_r in (
+            ("anthropic", "tier_fast", "claude-haiku-5-5", 100000, (0.1, 0.5, 0.01), (0.5, 2.5, 0.05)),
+            ("openai", "tier_fast", "gpt-6-luna", 272000, (0.1, 0.5, 0.01), (0.2, 0.75, 0.02)),
+            ("openai", "tier_powerful", "gpt-6.2-astra", 272000, (8.0, 40.0, 0.4), (16.0, 60.0, 0.8)),
+            ("gemini", "tier_powerful", "gemini-3.1-pro-preview", 200000, (2.0, 12.0, 0.2), (4.0, 18.0, 0.4)),
+            ("qwen", "tier_fast", "qwen-flash", 256000, (0.05, 0.4, None), (0.25, 2.0, None)),
+            ("qwen", "tier_balanced", "qwen-plus", 256000, (0.4, 1.2, None), (1.2, 3.6, None))):
+        assert _rates(pid, tier, mid, n, off)[0] == base_r, mid
+        assert _rates(pid, tier, mid, n + 1, off)[0] == band_r, mid
+
+
+def test_sc4b_deepseek_peak_bands():
+    from datetime import datetime
+    # 2026-12-28 is a Monday; 2027-01-01 is a Friday and a Chinese public holiday,
+    # which DeepSeek bills off-peak but the table prices at peak (owner decision A).
+    peak = {"time": "peak", "prompt_tier_above": None}
+    base = {"time": None, "prompt_tier_above": None}
+    for when, is_peak in ((datetime(2026, 12, 28, 0, 59), False), (datetime(2026, 12, 28, 1, 0), True),
+                          (datetime(2026, 12, 28, 3, 59), True), (datetime(2026, 12, 28, 4, 0), False),
+                          (datetime(2026, 12, 28, 6, 0), True), (datetime(2027, 1, 1, 9, 59), True),
+                          (datetime(2027, 1, 1, 10, 0), False), (datetime(2027, 1, 2, 2, 0), False),
+                          (datetime(2027, 1, 3, 7, 0), False)):
+        for tier in ("tier_fast", "tier_balanced"):
+            assert _rates("deepseek", tier, "deepseek-flash", 1000, when) == (
+                ((0.3, 1.2, 0.006), peak) if is_peak else ((0.15, 0.6, 0.003), base)), (when, tier)
+        assert _rates("deepseek", "tier_powerful", "deepseek-v4-pro", 1000, when) == (
+            ((1.32, 3.96, 0.044), peak) if is_peak else ((0.66, 1.98, 0.022), base)), when
