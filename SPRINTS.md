@@ -7,6 +7,92 @@ One task per unit, PARTIAL-honest over DONE-false, closures noted inline.
 
 ## Active
 
+### SC1g + SC4b — Price re-check and price bands (owner-verified 2026-12-25)
+
+**Goal:** renew the table before it expired on 2026-12-29 and add SC4's part (b),
+owner-verified band data. Three research reports read each provider's own pages on
+2026-12-19 (no OpenRouter or aggregator numbers); the owner checked every number on
+the checklist against the official pages on 2026-12-25 and all of them matched.
+
+**Re-check (all 8 providers): no base price changed.** `verified_at` 2026-11-14 →
+2026-12-25; `verified_by` gains a leading SC1g sentence, prior history kept. **Expiry:
+2027-02-08.**
+
+**Bands added** (absolute USD per 1M input / output / cache; a prompt tier applies
+when input tokens are strictly greater than its threshold and prices the whole
+request; each on every row of the model):
+- Prompt tiers: `claude-haiku-5-5` > 100000 → 0.50/2.50/0.05; `gpt-6-luna` > 272000 →
+  0.20/0.75/0.02; `gpt-6.1-terra` → 2.00/7.50/0.10; `gpt-6.1-sol` and `gpt-6.2-sol` →
+  4.00/15.00/0.20; `gpt-6.2-astra` → 16.00/60.00/0.80; `gemini-3.1-pro-preview` >
+  200000 → 4.00/18.00/0.40; `grok-4.3` > 199999 → 2.50/5.00/0.40 and `grok-4.7` →
+  4.00/12.00/1.00 (xAI bills from 200k inclusive, "≥ 200k"); `qwen-flash` > 256000 →
+  0.25/2.00 and `qwen-plus` → 1.20/3.60 (non-thinking), no cache rate, so cached tokens
+  in those tiers bill at the tier's input rate (SC4a rule).
+- DeepSeek time bands on both `deepseek-flash` rows and `deepseek-v4-pro`: `peak`,
+  Mon–Fri, 01:00–04:00 and 06:00–10:00 UTC; flash 0.30/1.20/0.006, v4-pro
+  1.32/3.96/0.044 (exactly 2x; the listing says "2x").
+
+**Owner decisions (2026-12-25):** (A) Chinese public-holiday weekdays are priced as
+DeepSeek peak, no holiday list (DeepSeek bills them off-peak, so this can only
+over-estimate); (B) Gemini 3.1 Pro's > 200k rate applies to the whole request
+(Google doesn't say; can only over-estimate); (C) **add `qwen3.7-flash`** to Qwen's
+`tier_fast` after `qwen-flash`: 0.03/0.13 up to 32000, > 32000 → 0.10/0.40, > 256000 →
+0.20/0.80, ctx 1000000, no cache rate (none printed), GA 2026-07-21 (`notes.qwen_sc1g`;
+Qwen's manual `refresh.sources` now give the model-pricing page per tier and model).
+Notes: `price_bands_sc4b` (decisions A and B, every boundary), `qwen_sc1g`,
+`sc1g_flags`; `deepseek`, `long_context`, `anthropic_lifecycle`, `caching`, `qwen` and
+`grok` updated.
+
+**Fixes:** `qwen-plus` context 131072 → 1000000 (official page: 1M);
+notes.deepseek: `deepseek-flash` runs DeepSeek-V4.1-Flash-1214 since 2026-12-14
+(same price); `pricing_urls.grok` → https://docs.grok.com/developers/pricing (Grok's
+refresh is OpenRouter, so it has no source URL to change).
+
+**Routing** (`route()`, every key, health ignored):
+- 1000/500 off-peak: fast **Qwen qwen3.7-flash** (was qwen-flash; 0.000095, saving
+  0.002405 = 96.2% vs grok-4.3), balanced DeepSeek deepseek-flash, powerful Groq
+  openai/gpt-oss-120b; `latency_sensitive`: Anthropic claude-haiku-5-5, Groq, Groq
+  (unchanged).
+- 1000/500 at peak (weekday 02:30 UTC): DeepSeek doubles, balanced goes to Groq
+  openai/gpt-oss-120b; fast and powerful unchanged.
+- 300000/500: off-peak DeepSeek deepseek-flash (fast, balanced) and deepseek-v4-pro
+  (powerful); at peak OpenAI gpt-6-luna at its long tier (fast, 0.060375, just under
+  qwen3.7-flash's 0.0604), Gemini gemini-3.1-flash-lite (balanced), Mistral
+  mistral-large-latest (powerful). Groq and qwen-max can't fit 300K.
+
+**Snapshot.** The three historical fixtures are unchanged and pinned against
+`pre_sc1g(table)` (the shipped table with every SC4b band, qwen3.7-flash, qwen-plus's
+1M window and Qwen's sources undone; each removed band must equal the one added),
+with `pre_sc1f` on top for the older two; SC4a's any-clock check runs there. A new
+`shipped_routing_snapshot_sc1g.json` (`python tests/test_shipped_routing_snapshot.py
+sc1g`, windows lifted, priced at the fixed off-peak `SNAPSHOT_CLOCK`, Monday
+2026-12-28 15:00 UTC) pins the shipped table. Against the SC1f fixture, only
+claude-haiku-5-5, grok-4.3 and grok-4.7 rows move (200000/500 only; no other
+threshold is exceeded by the grid), qwen3.7-flash is the only new row, and 40 winners
+change, all in `tier_fast` (to qwen3.7-flash, gpt-6-luna or claude-haiku-5-5). At peak
+clocks the shipped table routes exactly as the table with DeepSeek's base prices
+replaced by its peak prices. The context check now changes 58 of 432 cases (was 68:
+qwen-plus fits).
+
+**Tests:** `tests/conftest.py` pins `pricing.now` to an off-peak instant for every
+test (the shipped table has time bands; four tests fail at a weekday peak hour
+otherwise); `@pytest.mark.real_clock` opts out (the clock-injection test). Shipped-data
+pins updated: fast winner, Qwen's two-model fast tier (row counts, exclusion rows,
+`pricing_get`), the luna/Haiku cache tie (qwen3.7-flash now first), expiry 2027-02-08,
+drift-CLI expiry dates; `test_shipped_table_has_no_price_bands` became
+`test_shipped_table_has_exactly_the_sc4b_bands`. New: qwen3.7-flash and qwen-plus pins,
+every prompt-tier boundary (N base, N+1 tier; grok 199999/200000), DeepSeek peak edges
+incl. a holiday Friday (2027-01-01) at peak. 876 tests pass (was 865), three random-order
+runs; CI command coverage 97.52%. `gen_listing.py --check`, `check_prices.py` (OK, age 0)
+and `pip-audit` pass.
+
+**Flagged, not adopted:** qwen-flash, qwen-plus and qwen-max go offline on
+**2027-03-01** (Alibaba's model-depreciation page): all three Qwen rows need successors
+before then (qwen3.7-flash covers fast); from 2027-01-12 Gemini 4 models charge 1.25x
+input for cache writes, not modelled (cache-heavy Hydrogen/Neon requests look cheaper
+than they are); new models gpt-6.3-astra, Gemini Helium, Mistral 5 Nano and 5 Flash
+(preview).
+
 ### SC4a — Time-of-day and prompt-size pricing bands
 
 **Goal:** part (a) of SC4: let a model's price vary by time of day (DeepSeek bills 2x at
@@ -1288,7 +1374,7 @@ the two forces that fight each other; this sequence resolves them.
   as SC3b** — see "SC3b — Newer models (owner-verified 2026-11-23)" under Active (six
   models for Anthropic, OpenAI and Gemini; no tier winner changed). Later rounds
   repeat it as providers release models; held for now: qwen4-max (thinking default),
-  qwen3.7-flash (SC4), zai-glm-5-3-flash (owner said no). Deliberately NOT about adding
+  zai-glm-5-3-flash (owner said no). qwen3.7-flash was added in SC1g (2026-12-25). Deliberately NOT about adding
   new providers — that's separate and mostly stays deferred (see below). **KPI-coverage driver (2026-09, see PRICING_STRATEGY.md):** if the pricing data is positioned as financial-KPI intelligence, SC3's target list explicitly adds the financially-material players — major labs' full lineups and the cloud gateways (Azure OpenAI / AWS Bedrock / Google Vertex, in scope here as KPI-coverage targets even though deferred as routing targets) — because a KPI series that omits them is incomplete as market intelligence. Rationale shifts from 'more arbitrage' to 'citable coverage'; timing unchanged (still behind SC2).
 
 - ~~**SC1c — Catalog-wide "cheapest current" pass (deferred from SC1b, 2026-10-12).**~~
@@ -1334,9 +1420,11 @@ the two forces that fight each other; this sequence resolves them.
   **Part (a) done (SC4a, see Active):** schema and engine for time-of-day
   (`time_bands`) and prompt-size (`prompt_tiers`) bands, absolute prices, one kind
   per model, applied to routing, actual cost and savings at one captured instant;
-  plus context-window eligibility. No band data. **Next, SC4b:** add owner-verified
-  bands only where the threshold-gated rule holds (DeepSeek 2x peak; long-context
-  cliffs on the flagships; Qwen 3.7 Flash tiers, which also unblocks adding it).
+  plus context-window eligibility. No band data. **Part (b) done for this round
+  (SC4b, 2026-12-25, with SC1g; see Active):** owner-verified DeepSeek peak bands,
+  long-context prompt tiers on Haiku 5.5, the OpenAI rows, Gemini 3.1 Pro, Grok and
+  qwen-flash/qwen-plus, and qwen3.7-flash added with its tiers. Later rounds repeat
+  it as providers change their bands.
   **Region / jurisdiction moves to SC6** (deferred); OpenRouter has no band data, so
   bands stay human-verified.
 
