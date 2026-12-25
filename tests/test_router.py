@@ -21,12 +21,16 @@ def test_no_keys_means_no_winner():
     d = route(PROVIDERS, "tier_fast", 1000, 500, user_keys={})
     assert d.winner is None
     # one exclusion row per provider (SC3a review fix 4), even though Gemini
-    # lists two fast models (SC3b); its row names both in model_ids
+    # (SC3b) and Qwen (SC1g) list two fast models; each row names both in model_ids,
+    # cheapest first (qwen3.7-flash undercuts qwen-flash at 1000/500)
     assert len(d.excluded) == len(PROVIDERS) == 8
-    assert [x["provider_id"] for x in d.excluded if "model_ids" in x] == ["gemini"]
+    assert [x["provider_id"] for x in d.excluded if "model_ids" in x] == ["qwen", "gemini"]
     gem = next(x for x in d.excluded if x["provider_id"] == "gemini")
     assert gem["model_id"] == "gemini-3.1-flash-lite"
     assert gem["model_ids"] == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+    qw = next(x for x in d.excluded if x["provider_id"] == "qwen")
+    assert qw["model_id"] == "qwen3.7-flash"
+    assert qw["model_ids"] == ["qwen3.7-flash", "qwen-flash"]
 
 
 def test_partial_keys_limits_pool():

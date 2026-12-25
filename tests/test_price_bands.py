@@ -161,6 +161,7 @@ def test_clock_is_converted_to_utc_and_naive_means_utc():
     assert _est(reg, "cheap", "tier_fast", 1, 1, now=datetime(2026, 12, 7, 2, 30)).price_band.time == "peak"
 
 
+@pytest.mark.real_clock
 def test_pricing_clock_is_injectable(monkeypatch):
     real = pricing.now()
     assert real.tzinfo is not None and real.utcoffset() == timedelta(0)

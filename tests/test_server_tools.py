@@ -33,9 +33,10 @@ def test_get_pricing_with_keys(route_env):
     assert "## Token pricing — `tier_fast` tier" in out
     assert "2,000 input · 100 output tokens" in out
     assert "| # | Provider |" in out
-    # one table row per model, ranked 1..9 (Gemini lists two fast models, SC3b)
+    # one table row per model, ranked 1..10 (Gemini, SC3b, and Qwen, SC1g, list
+    # two fast models)
     rows = [l for l in out.splitlines() if l.startswith("| ") and l[2].isdigit()]
-    assert [r.split("|")[1].strip() for r in rows] == [str(i) for i in range(1, 10)]
+    assert [r.split("|")[1].strip() for r in rows] == [str(i) for i in range(1, 11)]
     assert "**No api_keys supplied**" in out       # no keys passed
     assert "**Overall cheapest:**" in out and "**Price spread:**" in out
     assert "Stale prices" not in out

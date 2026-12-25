@@ -51,3 +51,6 @@ py-modules = ["server", "providers", "pricing", "router", "client", "history"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+    "real_clock: do not pin the pricing clock off-peak (tests/conftest.py)",
+]

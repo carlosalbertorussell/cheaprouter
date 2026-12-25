@@ -61,7 +61,7 @@ def test_carried_providers_from_notes(gen, table):
     t = copy.deepcopy(table)
     t["notes"]["groq_lifecycle"] = "CARRIED, NOT RE-READ: test"
     assert gen.carried_providers(t) == ["groq"]
-    assert "**Carried, not re-read on 2026-11-14:** Groq." in gen.render(t)
+    assert "**Carried, not re-read on 2026-12-25:** Groq." in gen.render(t)
     assert "| Groq | fast | openai/gpt-oss-20b | 0.17 | 0.36 | 0.09 | carried, not re-read |" \
         in gen.render(t)
 
@@ -70,8 +70,9 @@ def test_tier_winners_are_computed(gen, table):
     w = gen.tier_winners(table)
     # SC1f (2026-12-08): Groq's repricing moved fast to Qwen and balanced to
     # DeepSeek (0.15/0.60, no longer tied with Groq's 0.33/0.71); Groq still
-    # takes powerful at 1000/500.
-    assert w == {"tier_fast": "Alibaba Qwen qwen-flash",
+    # takes powerful at 1000/500. SC1g (2026-12-25): qwen3.7-flash (0.03/0.13
+    # up to 32K) takes fast from qwen-flash. Winners are at base prices.
+    assert w == {"tier_fast": "Alibaba Qwen qwen3.7-flash",
                  "tier_balanced": "DeepSeek deepseek-flash",
                  "tier_powerful": "Groq openai/gpt-oss-120b"}
 

@@ -45,7 +45,7 @@ The MCP endpoint (streamable HTTP) is `https://cheaprouter.mcpize.run/mcp`.
 | Groq | US | openai/gpt-oss-20b | openai/gpt-oss-120b | openai/gpt-oss-120b |
 | Mistral AI | EU | mistral-small-latest | mistral-large-latest | mistral-large-latest |
 | DeepSeek | CN | deepseek-flash | deepseek-flash | deepseek-v4-pro |
-| Alibaba Qwen | CN | qwen-flash | qwen-plus | qwen-max |
+| Alibaba Qwen | CN | qwen-flash, qwen3.7-flash | qwen-plus | qwen-max |
 | xAI Grok | US | grok-4.3 | grok-4.3 | grok-4.7 |
 
 Where a cell names several models, the provider lists them all in that tier and
@@ -229,9 +229,15 @@ Health is scored on the server's global history, shared across every user,
 
 A tier is a price bucket of comparable models, not a guarantee they are equal.
 With every key supplied, no constraints and no cache, routing on the shipped table
-picks Qwen qwen-flash (fast), DeepSeek deepseek-flash (balanced) and Groq
-openai/gpt-oss-120b (powerful) at 1,000 input / 500 output tokens (Groq's repricing
-on 2026-12-08 took it off the fast and balanced tiers). Exact cost ties break on
+picks Qwen qwen3.7-flash (fast), DeepSeek deepseek-flash (balanced) and Groq
+openai/gpt-oss-120b (powerful) at 1,000 input / 500 output tokens, off-peak (Groq's
+repricing on 2026-12-08 took it off the fast and balanced tiers; qwen3.7-flash,
+added 2026-12-25, took fast from qwen-flash). During DeepSeek's peak hours
+(01:00–04:00 and 06:00–10:00 UTC, Mon–Fri) DeepSeek costs 2x and balanced goes to
+Groq openai/gpt-oss-120b. A 300,000-token prompt (500 output) goes to DeepSeek off-peak
+(deepseek-flash for fast and balanced, deepseek-v4-pro for powerful); at peak, to
+OpenAI gpt-6-luna (fast, at its long-prompt rate), Google Gemini
+gemini-3.1-flash-lite (balanced) and Mistral mistral-large-latest (powerful). Exact cost ties break on
 latency (lower first), then `provider_id`, then `model_id`, never on the order of
 `prices.json`.
 
@@ -250,14 +256,21 @@ compares fetchable prices against the table but never edits it.
 Prompt caching: `prices.json` models a cache-read rate for Anthropic, OpenAI, Gemini,
 Groq, Mistral, DeepSeek, Grok and qwen-max. Only the cache-read rate is modelled, not
 cache-write surcharges. qwen-flash and qwen-plus bill `cached_input_tokens` at the full
-input rate. OpenAI gpt-6-luna and Anthropic claude-haiku-5-5 have identical prices
-(0.10/0.50, cache 0.01), so they tie exactly on every `tier_fast` request. That
+input rate, and so does qwen3.7-flash. OpenAI gpt-6-luna and Anthropic claude-haiku-5-5 have identical base prices
+(0.10/0.50, cache 0.01), so they tie exactly on every `tier_fast` request of up to
+100,000 input tokens (above that Haiku's long-prompt tier applies). That
 matters on cache-heavy requests, where the pair can come first; the tie-break
 (latency, then `provider_id`) picks Anthropic.
 
-**Price bands (SC4a schema; the shipped table has none yet).** A model may add
+**Price bands (SC4a schema, SC4b data).** A model may add
 `time_bands` *or* `prompt_tiers` (not both) beside its base prices, which apply
 outside every band. Band prices are absolute USD per 1M tokens, not multipliers.
+The shipped table (owner-verified 2026-12-25) has DeepSeek's peak bands (2x,
+01:00–04:00 and 06:00–10:00 UTC, Mon–Fri, Chinese public holidays included) and
+long-prompt tiers on claude-haiku-5-5 (above 100K), the OpenAI rows (above 272K),
+gemini-3.1-pro-preview (above 200K), grok-4.3 and grok-4.7 (from 200K, encoded as
+above 199,999), qwen-flash and qwen-plus (above 256K) and qwen3.7-flash (above 32K
+and 256K); `MCPIZE_LISTING.md` lists each.
 
 ```json
 "time_bands": [{"name": "peak", "days": ["mon", "tue", "wed", "thu", "fri"],
@@ -282,9 +295,9 @@ excluded from routing; `arbitrage_get_pricing` lists it last as "⛔ too small" 
 calls it cheapest, and when that leaves no model you have keys for, the "no eligible
 providers" error names the context window.
 
-All eight providers were re-read on 2026-11-14, the table's `verified_at`: six in
-SC1e and Groq and Qwen in SC1d (see `prices.json` notes). The table expires on
-2026-12-29. The pricing pages each provider is checked against are listed in
+All eight providers were owner-verified on 2026-12-25 (SC1g), the table's
+`verified_at`; no base price changed (see `prices.json` notes). The table expires
+on 2027-02-08. The pricing pages each provider is checked against are listed in
 `prices.json` under `pricing_urls`.
 
 ### Daily drift check (SC7)

@@ -7,6 +7,8 @@ alone would not surface it). Tests that need HTTP use httpx.MockTransport,
 which bypasses the real transports.
 """
 
+from datetime import datetime, timezone
+
 import httpx
 import pytest
 
@@ -117,6 +119,23 @@ def route_env(tmp_path, monkeypatch):
     importlib.reload(pricing_table)
     importlib.reload(providers)
     importlib.reload(server)
+
+
+# SC4b: the shipped table has DeepSeek peak time bands (01:00-04:00 and
+# 06:00-10:00 UTC, Mon-Fri), so any test that routes on it would depend on the
+# hour the suite runs. Every test therefore starts with the pricing clock pinned
+# to this off-peak instant (a Monday, 15:00 UTC). Tests about the clock pass
+# `now=` or replace pricing.now themselves (their monkeypatch wins); a test that
+# needs the real wall clock is marked `real_clock`.
+OFF_PEAK_CLOCK = datetime(2026, 12, 28, 15, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _off_peak_pricing_clock(request, monkeypatch):
+    if request.node.get_closest_marker("real_clock") is None:
+        import pricing
+        monkeypatch.setattr(pricing, "now", lambda: OFF_PEAK_CLOCK)
+    yield
 
 
 @pytest.fixture(autouse=True)

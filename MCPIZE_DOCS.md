@@ -65,7 +65,7 @@ and use `excluded_providers` for providers you don't want.
 
 | Tier | Best for | Example models |
 |------|----------|----------------|
-| `tier_fast` | Simple tasks, high volume, cost-sensitive | Haiku 5.5, GPT-6 Luna, Gemini 3.1 Flash-Lite, Gemini 3.5 Flash-Lite, GPT-OSS 20B (Groq), Qwen Flash, DeepSeek Flash, Grok 4.3 |
+| `tier_fast` | Simple tasks, high volume, cost-sensitive | Haiku 5.5, GPT-6 Luna, Gemini 3.1 Flash-Lite, Gemini 3.5 Flash-Lite, GPT-OSS 20B (Groq), Qwen Flash, Qwen 3.7 Flash, DeepSeek Flash, Grok 4.3 |
 | `tier_balanced` | Most everyday tasks | Sonnet 5.5, GPT-6.1 Terra, Gemini 3.1 Flash-Lite, Gemini 4 Hydrogen, GPT-OSS 120B (Groq), Mistral Large 4, Qwen Plus, DeepSeek Flash, Grok 4.3 |
 | `tier_powerful` | Complex reasoning, long context | Opus 5.5, Fable 5.2, GPT-6.1 Sol, GPT-6.2 Sol, GPT-6.2 Astra, Gemini 3.1 Pro (preview), Gemini 4 Neon, GPT-OSS 120B (Groq), Mistral Large 4, DeepSeek V4 Pro, Qwen Max, Grok 4.7 |
 
@@ -477,11 +477,17 @@ Providers are selected using the following priority order:
 5. **Health** — when `health_aware: true` (default), providers whose recent success rate is at or below half are deprioritized: moved behind *all* healthy providers, whatever their price. They are never excluded, so a blip can't strand you and an all-unhealthy pool still returns the cheapest option. Health is scored on global history shared across users, counting only provider-side failures (never a caller's bad key or bad request), capping each session's contribution and needing failures from at least two sessions (one on a local stdio server). `route_completion` reports any `deprioritized_providers` in its response.
 6. **Failover** — if the chosen provider returns a transient error, routing moves to the next provider in ranked order (skipping that provider's other models); if it reports the model retired or unavailable, routing moves to the next (provider, model) entry, which may be the same provider's next model (up to `max_failover` further attempts). This uses the same ordering health produces, so failover prefers healthy providers first.
 
-**Prompt caching:** pass `cached_input_tokens` to price cache-hit input at each model's cache-read rate. `prices.json` models cache-read rates for Anthropic, OpenAI, Gemini, Groq, Mistral, DeepSeek, Grok and qwen-max, so on cache-heavy requests the cheapest provider can differ from the headline input-price ranking. Only the cache-read rate is modelled, not cache-write surcharges. qwen-flash and qwen-plus bill cached tokens at the full input rate, so they're never wrongly favoured.
+**Prompt caching:** pass `cached_input_tokens` to price cache-hit input at each model's cache-read rate. `prices.json` models cache-read rates for Anthropic, OpenAI, Gemini, Groq, Mistral, DeepSeek, Grok and qwen-max, so on cache-heavy requests the cheapest provider can differ from the headline input-price ranking. Only the cache-read rate is modelled, not cache-write surcharges. qwen-flash, qwen3.7-flash and qwen-plus bill cached tokens at the full input rate, so they're never wrongly favoured.
 
-**Price bands (SC4a schema; the shipped table has none yet).** A model may add
+**Price bands (SC4a schema, SC4b data).** A model may add
 `time_bands` *or* `prompt_tiers` (not both) beside its base prices, which apply
 outside every band. Band prices are absolute USD per 1M tokens, not multipliers.
+The shipped table (owner-verified 2026-12-25) has DeepSeek's peak bands (2x,
+01:00–04:00 and 06:00–10:00 UTC, Mon–Fri, Chinese public holidays included) and
+long-prompt tiers on claude-haiku-5-5 (above 100K), the OpenAI rows (above 272K),
+gemini-3.1-pro-preview (above 200K), grok-4.3 and grok-4.7 (from 200K, encoded as
+above 199,999), qwen-flash and qwen-plus (above 256K) and qwen3.7-flash (above 32K
+and 256K); `MCPIZE_LISTING.md` lists each.
 
 ```json
 "time_bands": [{"name": "peak", "days": ["mon", "tue", "wed", "thu", "fri"],
@@ -534,11 +540,11 @@ the numbers in `prices.json`, and set `verified_at` to today's date.
 - Mistral: docs.mistral.ai/inference/pricing
 - DeepSeek: api-docs.deepseek.com/quick_start/pricing
 - Alibaba Qwen: alibabacloud.com/help/en/model-studio/model-pricing
-- xAI Grok: docs.x.ai/docs/models
+- xAI Grok: docs.grok.com/developers/pricing
 
-These are the `pricing_urls` in `prices.json`. All eight providers were re-read
-on 2026-11-14, the table's `verified_at`: six in SC1e and Groq and Qwen in SC1d.
-The table expires on 2026-12-29.
+These are the `pricing_urls` in `prices.json`. All eight providers were
+owner-verified on 2026-12-25 (SC1g), the table's `verified_at`; no base price
+changed. The table expires on 2027-02-08.
 
 ---
 
@@ -562,14 +568,18 @@ excluded from routing. Start with one or two and add more as you get accounts.
 
 **Which providers give the best savings?**
 It depends on the tier and your keys. With every key supplied, no constraints and
-no cache, at 1,000 input / 500 output tokens the shipped table routes `tier_fast` to
-Qwen qwen-flash, `tier_balanced` to DeepSeek deepseek-flash, and `tier_powerful` to
-Groq openai/gpt-oss-120b. Exact cost ties break on latency (lower first), then
+no cache, at 1,000 input / 500 output tokens and off-peak the shipped table routes
+`tier_fast` to Qwen qwen3.7-flash, `tier_balanced` to DeepSeek deepseek-flash, and
+`tier_powerful` to Groq openai/gpt-oss-120b. During DeepSeek's peak hours (01:00–04:00
+and 06:00–10:00 UTC, Mon–Fri) DeepSeek costs 2x and `tier_balanced` goes to Groq
+openai/gpt-oss-120b. A 300,000-token prompt goes to DeepSeek off-peak (deepseek-flash,
+or deepseek-v4-pro for `tier_powerful`); at peak, to OpenAI gpt-6-luna (fast), Google
+Gemini gemini-3.1-flash-lite (balanced) and Mistral mistral-large-latest (powerful). Exact cost ties break on latency (lower first), then
 `provider_id`, never on the order of `prices.json`. With `latency_sensitive: true`
 DeepSeek and Qwen drop out: `tier_fast` goes to Anthropic claude-haiku-5-5 and
 `tier_balanced` and `tier_powerful` to Groq openai/gpt-oss-120b. Cache-heavy requests can
 favour DeepSeek or Anthropic. OpenAI gpt-6-luna ties Anthropic claude-haiku-5-5
-exactly on every `tier_fast` request (both 0.10/0.50, cache 0.01), which matters on
+exactly on every `tier_fast` request of up to 100,000 input tokens (both 0.10/0.50, cache 0.01; above that Haiku's long-prompt tier applies), which matters on
 cache-heavy requests where the pair can come first; the tie-break picks Anthropic. The newer models added in SC3b (Claude Fable 5.2, GPT-6.2 Sol and Astra, Gemini 3.5 Flash-Lite, Gemini 4 Hydrogen and Neon) never take a tier with every key. gpt-6.2-sol ties gpt-6.1-sol exactly and ranks second on `model_id`. For a caller holding only a Gemini key, gemini-4-neon beats gemini-3.1-pro-preview on very cache-heavy `tier_powerful` requests (more than about 95% of the input cached, more still as output grows), because its cache-read rate is lower; the same holds wherever Gemini already wins that tier. The new models do not change the savings baseline at ordinary cache splits: it is the most expensive other provider at its cheapest model, so Fable 5.2 and GPT-6.2 Astra never set it, and a caller with one provider's key still gets `savings: null`. Run `arbitrage_estimate_cost` for your own volumes.
 
 **What does `latency_sensitive` actually do?**
